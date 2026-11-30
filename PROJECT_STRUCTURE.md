@@ -94,7 +94,7 @@ order/
         └── notify-sender/index.ts  # Gửi email từ shared.notifications (SMTP / Zimbra SOAP), retry
 ```
 
-Một số pipeline nạp dữ liệu (`merge_bao_cao_su_dung_vat_tu.py`, `build_logistics_input.py`,
+Một số pipeline nạp dữ liệu (`merge_sv.py` nạp `app_order.sv`, `build_logistics_input.py`,
 `hang_di_duong_hang_ky_gui_pipeline.py`) nằm ngoài repo, trong thư mục script import riêng.
 
 ## Thành phần chính

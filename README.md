@@ -103,7 +103,7 @@ Thêm `--create --role admin --ho-va-ten "..."` để tạo user mới. Cần í
 | Danh mục dùng chung | `scripts/migrate_catalog.py --dir ./danh_muc` | `shared.dm_*` |
 | Dữ liệu cũ từ Google Sheets | `scripts/migrate_order.py --source ./export_cu.xlsx` (một lần) | `app_order.*` |
 | Tồn kho theo lô | `scripts/refresh_stock.py --stock ./chi_tiet.xlsx [--usage ./sdvt.xlsx] [--cycledate YYYY-MM-DD]` | `app_order.stock` |
-| SL thực hiện CH&CS | pipeline `merge_bao_cao_su_dung_vat_tu.py` (ngoài repo) | `app_order.sv` |
+| SL thực hiện CH&CS | `merge_sv.py` (ngoài repo, `Script/import supabase`): gộp file Bravo "BC theo dõi vật tư", upsert khoá `(sv_key, item_code, builtin_order)` | `app_order.sv` |
 | Hàng đi đường / ký gửi | `build_logistics_input.py` (ngoài repo) → RPC `logistics_replace_snapshot` | `app_order.logistics_input` |
 | SL thực hiện BU khác | app Sale | `app_sale.hoa_don_bovattu` |
 | Kế hoạch bán | app Sale | `public.sale_target` |
