@@ -2451,7 +2451,7 @@ Deno.serve(async (req) => {
     const user = await verifyToken(token, secret);
     const supa = createClient(
       Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      (Deno.env.get("SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!,
     );
     // Token còn hạn chưa đủ: tài khoản bị khoá (shared.users.active = false) phải mất quyền ngay.
     const { data: dbUser, error: userErr } = await supa.schema("shared").from("users")
