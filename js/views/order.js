@@ -217,6 +217,7 @@ function bindFilterBarOnce() {
   const btnExport = $('#btnExport');
   if (btnExport) btnExport.onclick = () => exportToExcel();
   $('#fCsh').addEventListener('change', e => { state.filters.csh = e.target.value; renderOrderBody(); updateOrderStats(); });
+  $('#fBU').addEventListener('change', e => { state.filters.bu = e.target.value; populateGrpAndPLOptions(); refreshOrderView(); });
   initDropdown('fGrpWrap', 'fGrpBtn', 'fGrpMenu');
   initDropdown('fPLWrap', 'fPLBtn', 'fPLMenu');
   initDropdown('fBoWrap', 'fBoBtn', 'fBoMenu');
@@ -498,16 +499,31 @@ function bindMenuKeyboard(btn, menu, openMenu, closeMenu) {
 }
 
 
-// Bộ lọc nhiều tầng: Nhóm sản phẩm -> Sản phẩm -> Chủ sở hữu ĐKLH (chọn nhiều nhóm / sản phẩm).
+// Bộ lọc nhiều tầng: BU -> Nhóm sản phẩm -> Sản phẩm -> Chủ sở hữu ĐKLH (chọn nhiều nhóm / sản phẩm).
 // Tick nhóm thì danh sách Sản phẩm và Chủ sở hữu chỉ còn giá trị thuộc các nhóm đã chọn;
 // tick sản phẩm thì danh sách Chủ sở hữu thu hẹp tiếp theo sản phẩm.
 const inSel = (sel, v) => !sel || !sel.length || sel.includes(v);
 const uniqSorted = vals => [...new Set(vals.filter(Boolean))].sort(viCmp);
-const rowsInGrp = () => state.rows.filter(r => inSel(state.filters.grp, r.nhom_hang));
+const inBU = r => !state.filters.bu || r.bu === state.filters.bu;
+const rowsInBU = () => state.rows.filter(inBU);
+const rowsInGrp = () => rowsInBU().filter(r => inSel(state.filters.grp, r.nhom_hang));
 const refreshOrderView = () => { renderOrderBody(); updateOrderStats(); };
 
+// BU lấy từ r.bu của các dòng đang tải; không dòng nào có BU (payload cũ) thì ẩn filter.
+function populateBUOptions() {
+  const sel = $('#fBU');
+  if (!sel) return;
+  const bus = uniqSorted(state.rows.map(r => r.bu));
+  if (state.filters.bu && !bus.includes(state.filters.bu)) state.filters.bu = '';
+  sel.classList.toggle('hidden', !bus.length);
+  sel.classList.toggle('ctl-active', !!state.filters.bu);
+  sel.innerHTML = '<option value="">Tất cả BU</option>'
+    + bus.map(b => `<option value="${esc(b)}" ${state.filters.bu === b ? 'selected' : ''}>${esc(b)}</option>`).join('');
+}
+
 function populateGrpAndPLOptions() {
-  const grps = uniqSorted(state.rows.map(r => r.nhom_hang));
+  populateBUOptions();
+  const grps = uniqSorted(rowsInBU().map(r => r.nhom_hang));
   state.filters.grp = (state.filters.grp || []).filter(g => grps.includes(g));
   renderMultiMenu({
     key: 'grp', values: grps, menu: $('#fGrpMenu'), label: $('#fGrpLabel'), btn: $('#fGrpBtn'),
@@ -654,6 +670,7 @@ function filteredOrderRows() {
   const sel = $('#fCsh');
   if (sel) sel.classList.toggle('ctl-active', !!f.csh);
   return rows.filter(r => {
+    if (!inBU(r)) return false;
     if (!inSel(f.grp, r.nhom_hang)) return false;
     if (!inSel(f.pl, r.phan_loai)) return false;
     if (f.bo && f.bo.length) {

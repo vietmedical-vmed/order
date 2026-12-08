@@ -11,7 +11,7 @@ export const state = {
   currentAction: null,
   editFields: [],   // [{field, noteField}] các cột số lượng được sửa trực tiếp trên bảng
   changes: new Map(),
-  filters: { grp: [], pl: [], bo: [], csh: '', search: '', onlyWithQty: false },
+  filters: { bu: '', grp: [], pl: [], bo: [], csh: '', search: '', onlyWithQty: false },
   boMap: null,       // { normKey(phan_loai): { bos: [tên bộ], ord } } — null = server chưa trả (lùi về A→Z)
   viewMode: 'bo',    // 'bo' = nhóm theo bộ vật tư, 'abc' = sản phẩm A→Z (nhớ trong localStorage)
   sort: { key: null, dir: 1 },   // 3.7: sắp xếp cột trong từng phân loại (dir 1 tăng, -1 giảm)

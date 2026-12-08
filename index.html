@@ -108,12 +108,8 @@
     </div>
 
     <div id="orderFilterBar" class="hidden px-3 sm:px-6 py-2 border-t border-slate-100 flex items-center gap-2.5 flex-wrap">
-      <span id="stockAsofTag" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-[11px] text-slate-600">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        <span id="stockAsofDate"></span>
-      </span>
-      <div class="w-px h-5 bg-slate-200 hidden sm:block"></div>
       <span class="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">Lọc</span>
+      <select id="fBU" class="ctl-select hidden" aria-label="Lọc theo BU"><option value="">Tất cả BU</option></select>
       <select id="fMien" class="ctl-select" aria-label="Chọn miền">
         <option value="ALL">Tất cả miền</option>
         <option value="MB">Miền Bắc</option>
@@ -151,13 +147,17 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Xuất Excel
       </button>
-      <!-- Dòng 2: trái = Đang xem toàn bộ (công tắc) -> Theo bộ / A→Z; phải = Tìm kiếm -->
+      <!-- Dòng 2: trái = Đang xem toàn bộ (công tắc) -> Tồn kho đến -> Theo bộ / A→Z; phải = Tìm kiếm -->
       <div class="w-full flex items-center gap-2.5 flex-wrap">
         <button type="button" id="fOnlyQty" role="switch" class="switch hidden" aria-checked="false"
           title="Bật: chỉ hiện mã đã có SL yêu cầu / PM duyệt / đặt hàng. Tắt: xem toàn bộ danh mục.">
           <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
           <span id="fOnlyQtyLabel" class="switch-label">Đang xem toàn bộ</span>
         </button>
+        <span id="stockAsofTag" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-[11px] text-slate-600">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span id="stockAsofDate"></span>
+        </span>
         <div id="viewSeg" role="group" aria-label="Cách sắp xếp sản phẩm" class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
           <button type="button" data-view="bo" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Nhóm sản phẩm theo bộ vật tư; hàng dùng cho nhiều bộ gom vào khối Dùng chung, chia theo thành phần">Theo bộ</button>
           <button type="button" data-view="abc" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Sắp sản phẩm theo tên A→Z">A→Z</button>
