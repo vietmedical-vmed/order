@@ -3,6 +3,7 @@ import { $, num0 } from './utils.js';
 import { rpc } from './api.js';
 import { state } from './state.js';
 import { toast } from './toast.js';
+import { orderRowsForExport, bosOf } from './bo-order.js';
 
 let _xlsxLoading = null;
 export function loadSheetJS() {
@@ -35,6 +36,14 @@ function catalogRowsForExport() {
   return state.rows.filter(r => r.csh && r.csh[k]).map(r => ({ ...r, ...r.csh[k], chu_so_huu: cshLabel(k) }));
 }
 
+// Thứ tự dòng = thứ tự màn hình đang xem (Theo bộ / A→Z, xem js/bo-order.js).
+// Có dữ liệu bộ thì chèn 2 cột sau "Phân loại": Khối (khối hiển thị) + Bộ vật tư (mọi bộ chứa SP).
+const BO_HEADER = ['Khối', 'Bộ vật tư'];
+const BO_COLS = [{ wch: 30 }, { wch: 30 }];
+const withBo = (arr, extra) => (state.boMap ? [...arr.slice(0, 6), ...extra, ...arr.slice(6)] : arr);
+// Thành phần: dòng xuất đợt lấy từ server; thiếu (edge function cũ) thì tra dòng trên màn.
+const thanhPhanOf = r => r.thanh_phan || ((state.rowIndex && state.rowIndex.get(r.ma_bravo)) || {}).thanh_phan || '';
+
 // Xuất bảng thông tin (danh mục, không có đợt) từ state.rows đang hiển thị.
 async function exportCatalogToExcel() {
   const btn = $('#btnExport');
@@ -47,23 +56,23 @@ async function exportCatalogToExcel() {
       'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
       '% SD','TB tháng TH','TB KH','Safety stock','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý'];
-    const aoa = [header];
-    rows.forEach((r, i) => {
-      aoa.push([
+    const aoa = [withBo(header, BO_HEADER)];
+    orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }, i) => {
+      aoa.push(withBo([
         i + 1, r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
         num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton),
         num0(r.sl_th_fy24), num0(r.sl_th_fy25), num0(r.sl_th_fy26_ytd),
         pctInt(r.ty_le_sd_pct), num0(r.tb_th), num0(r.tb_kh_3_thang), num0(r.safety_stock), moi(r),
         num0(r.so_thang_dat), num0(r.leadtime_thang), num0(r.goi_y_dat),
-      ]);
+      ], [khoi, bosOf(r.phan_loai).join(', ')]));
     });
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [
+    ws['!cols'] = withBo([
       { wch: 5 }, { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
       { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 },
       { wch: 12 }, { wch: 12 }, { wch: 14 },
       { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 13 }, { wch: 9 },
-    ];
+    ], BO_COLS);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Bảng thông tin');
     const mien = state.mien || 'ALL';
@@ -95,9 +104,9 @@ async function exportSessionToExcel(session) {
       '% SD','TB tháng TH','TB KH','Safety stock','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý',
       'SL yêu cầu','SL PM duyệt','SL đặt hàng','DM','PO',
       'Ghi chú yêu cầu','Ghi chú PM duyệt','Ghi chú đặt hàng'];
-    const aoa = [header];
-    rows.forEach((r, i) => {
-      aoa.push([
+    const aoa = [withBo(header, BO_HEADER)];
+    orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }, i) => {
+      aoa.push(withBo([
         i + 1, r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
         num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton),
         num0(r.sl_th_fy24), num0(r.sl_th_fy25), num0(r.sl_th_fy26_ytd),
@@ -105,17 +114,17 @@ async function exportSessionToExcel(session) {
         num0(r.so_thang_dat), num0(r.leadtime_thang), num0(r.goi_y_dat),
         num0(r.sl_yeu_cau), num0(r.sl_pm_duyet), num0(r.sl_dat_hang), r.de_nghi_mua_hang || '', r.po || '',
         r.ghi_chu_dat || '', r.ghi_chu_duyet || '', r.ghi_chu_dat_hang || '',
-      ]);
+      ], [khoi, bosOf(r.phan_loai).join(', ')]));
     });
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [
+    ws['!cols'] = withBo([
       { wch: 5 }, { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
       { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 },
       { wch: 12 }, { wch: 12 }, { wch: 14 },
       { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 13 }, { wch: 9 },
       { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
       { wch: 24 }, { wch: 24 }, { wch: 24 },
-    ];
+    ], BO_COLS);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Đặt hàng');
     const se = data.session || sess;

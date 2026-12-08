@@ -9,6 +9,7 @@ import { loadSessions } from '../session.js';
 import { renderView } from '../router.js';
 import { setupOrderTable, lockColumnWidths, applyStickyCols, syncScrollWidths, invalidateTableMetrics, didDrag } from '../table-sticky.js';
 import { exportToExcel } from '../export-excel.js';
+import { normKey, bosOf, useBoView, splitByBo, SHARED_LABEL, OTHER_LABEL } from '../bo-order.js';
 
 // ============ ĐỊNH NGHĨA CỘT (nguồn duy nhất cho thead + dòng con + dòng tổng phân loại) ============
 // Gộp 1 chỗ để header, ô dữ liệu và khoá sắp xếp (3.7) không bao giờ lệch nhau.
@@ -268,9 +269,6 @@ function loadViewMode() {
   state.viewMode = v === 'abc' ? 'abc' : 'bo';
 }
 
-// Nhóm theo bộ chỉ khi server có trả bo_map (edge function cũ chưa có -> lùi về A→Z, ẩn nút).
-const useBoView = () => state.viewMode === 'bo' && !!state.boMap;
-
 function syncViewButtons() {
   const seg = $('#viewSeg');
   if (!seg) return;
@@ -281,12 +279,6 @@ function syncViewButtons() {
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
-
-// Chuẩn hoá tên giống normKey của order-api: thường, gộp khoảng trắng, "A - B" -> "a-b".
-const normKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
-// Bộ vật tư của 1 sản phẩm (phan_loai): { bos: [tên bộ], ord } hoặc null (chưa gán bộ / vật tư lẻ).
-const boInfoOf = pl => (state.boMap && state.boMap[normKey(pl)]) || null;
-const bosOf = pl => { const i = boInfoOf(pl); return i ? i.bos : []; };
 
 function syncMienButtons() {
   $$('.mien-btn').forEach(b => {
@@ -903,59 +895,31 @@ function plBlocksHtml(plMap, grp) {
   return Array.from(plMap.entries()).map(([pl, items]) => plBlockHtml(pl, items, grp)).join('');
 }
 
-// Chế độ "Theo bộ" — trong 1 nhóm SP, mỗi sản phẩm hiện đúng 1 lần:
-//  · thuộc 1 bộ        -> khối "Bộ <tên>", sản phẩm theo thứ tự khai báo trong mapping
-//  · thuộc >= 2 bộ     -> khối "Dùng chung nhiều bộ", chia tiếp theo thành phần (phan_loai_2)
-//  · chưa gán bộ / lẻ  -> khối "Vật tư riêng lẻ / chưa gán bộ" ở cuối
-// Không lặp dòng nên tổng nhóm / ô nhập không bị đếm 2 lần.
-const NO_COMP = 'Chưa phân loại thành phần';
-
+// Chế độ "Theo bộ" — cách chia khối ở js/bo-order.js (dùng chung với Excel). Mỗi sản phẩm
+// hiện đúng 1 lần nên tổng nhóm / ô nhập không bị đếm 2 lần.
 function boSectionsHtml(plMap, grp) {
-  const single = new Map();   // tên bộ -> [[pl, items]]
-  const shared = new Map();   // thành phần -> [[pl, items]]
-  const other = [];
-  for (const [pl, items] of plMap.entries()) {
-    const bos = bosOf(pl);
-    if (bos.length === 1) {
-      if (!single.has(bos[0])) single.set(bos[0], []);
-      single.get(bos[0]).push([pl, items]);
-    } else if (bos.length >= 2) {
-      const comp = (items.find(r => r.thanh_phan) || {}).thanh_phan || NO_COMP;
-      if (!shared.has(comp)) shared.set(comp, []);
-      shared.get(comp).push([pl, items]);
-    } else {
-      other.push([pl, items]);
-    }
-  }
+  const { single, shared, other } = splitByBo(plMap.entries());
   const colspan = columns().length;
-  const byName = (a, b) => viCmp(a[0], b[0]);
-  const byOrd = (a, b) => ((boInfoOf(a[0]) || {}).ord || 0) - ((boInfoOf(b[0]) || {}).ord || 0) || viCmp(a[0], b[0]);
   const meta = list => `${list.length} sản phẩm · ${list.reduce((s, [, it]) => s + it.length, 0)} SKU`;
   const blocks = (list, secCls) => list.map(([pl, items]) => plBlockHtml(pl, items, grp, { secCls })).join('');
   let html = '';
 
-  for (const [bo, list] of [...single.entries()].sort(byName)) {
+  for (const [bo, list] of single) {
     const id = _plId(grp, '\u0001bo|' + bo);
-    list.sort(byOrd);
     html += secRowHtml('bo', id, 'Bộ: ' + bo, meta(list), '', colspan) + blocks(list, `sec-child-${id}`);
   }
-  if (shared.size) {
+  if (shared.length) {
     const sid = _plId(grp, '\u0001shared');
-    const all = [...shared.values()].flat();
-    html += secRowHtml('shared', sid, 'Dùng chung nhiều bộ', meta(all), '', colspan);
-    // Thành phần A→Z, "chưa phân loại" xuống cuối
-    const comps = [...shared.entries()].sort((a, b) => (a[0] === NO_COMP) - (b[0] === NO_COMP) || viCmp(a[0], b[0]));
-    for (const [comp, list] of comps) {
+    html += secRowHtml('shared', sid, SHARED_LABEL, meta(shared.flatMap(([, l]) => l)), '', colspan);
+    for (const [comp, list] of shared) {
       const cid = _plId(grp, '\u0001comp|' + comp);
-      list.sort(byName);
       html += secRowHtml('comp', cid, comp, meta(list), `sec-child-${sid}`, colspan)
         + blocks(list, `sec-child-${sid} sec-child-${cid}`);
     }
   }
   if (other.length) {
     const oid = _plId(grp, '\u0001other');
-    other.sort(byName);
-    html += secRowHtml('other', oid, 'Vật tư riêng lẻ / chưa gán bộ', meta(other), '', colspan) + blocks(other, `sec-child-${oid}`);
+    html += secRowHtml('other', oid, OTHER_LABEL, meta(other), '', colspan) + blocks(other, `sec-child-${oid}`);
   }
   return html;
 }

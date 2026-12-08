@@ -2254,7 +2254,8 @@ async function buildExportData(supa: SupabaseClient, sessionId: string) {
     const goi_y_dat = Math.max(0, Math.round((spGoiYE[normKey(p.san_pham)] || 0) * ty_le_sd_pct / 100));
     return {
       ma_bravo: it.ma_bravo, code_ncc: p.code_ncc || "", ten_hang: p.ten_hang_hoa || "",
-      nhom_hang: p.nhom_hang || "", phan_loai: p.phan_loai || "", muc_do_sd: p.muc_do_sd || "",
+      nhom_hang: p.nhom_hang || "", phan_loai: p.phan_loai || "", thanh_phan: p.thanh_phan || "",
+      muc_do_sd: p.muc_do_sd || "",
       chu_so_huu: sessCsh && usesCsh(mienExp, p.nhom_san_pham) ? sessCsh : "",
       ton_kho: num(s.ton_kho), hang_ktv_bv: num(s.hang_ktv_bv), hang_vet_thau: num(s.hang_vet_thau),
       hang_di_duong: num(s.hang_di_duong), tong_ton: num(s.tong_ton),
