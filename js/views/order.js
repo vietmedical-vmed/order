@@ -228,12 +228,14 @@ function bindFilterBarOnce() {
     syncViewButtons();
     renderOrderBody();
   }));
-  $('#fOnlyQty').addEventListener('click', () => {
-    state.filters.onlyWithQty = !state.filters.onlyWithQty;
+  $$('#fOnlyQty .view-btn').forEach(b => b.addEventListener('click', () => {
+    const on = b.dataset.only === '1';
+    if (state.filters.onlyWithQty === on) return;
+    state.filters.onlyWithQty = on;
     syncOnlyQtyButton();
     renderOrderBody();
     updateOrderStats();
-  });
+  }));
   $('#fSearch').addEventListener('input', debounce(e => { state.filters.search = e.target.value.toLowerCase(); renderOrderBody(); updateOrderStats(); }, 250));
 
   // Dropdown miền: AM chỉ thấy miền mình phụ trách (không có "Tất cả"); vai trò khác mặc định "Tất cả".
@@ -649,15 +651,17 @@ function defaultOnlyWithQty() {
   return !amEntry;
 }
 
-// Đồng bộ nút toggle: chỉ hiện khi đang xem 1 đợt; nhãn/aria đổi theo trạng thái lọc.
+// Đồng bộ nhóm nút Xem toàn bộ / Chỉ mã có số lượng: chỉ hiện khi đang xem 1 đợt.
 function syncOnlyQtyButton() {
-  const btn = $('#fOnlyQty');
-  if (!btn) return;
+  const seg = $('#fOnlyQty');
+  if (!seg) return;
   const active = !!(state.currentSession && state.filters.onlyWithQty);
-  btn.classList.toggle('hidden', !state.currentSession);
-  btn.setAttribute('aria-checked', active ? 'true' : 'false');
-  const label = $('#fOnlyQtyLabel');
-  if (label) label.textContent = active ? 'Chỉ mã có số lượng' : 'Đang xem toàn bộ';
+  seg.classList.toggle('hidden', !state.currentSession);
+  $$('.view-btn', seg).forEach(b => {
+    const on = (b.dataset.only === '1') === active;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 
 function filteredOrderRows() {
