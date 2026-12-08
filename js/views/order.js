@@ -897,35 +897,41 @@ function plBlocksHtml(plMap, grp) {
 
 // Chế độ "Theo bộ" — cách chia khối ở js/bo-order.js (dùng chung với Excel). Mỗi sản phẩm
 // hiện đúng 1 lần nên tổng nhóm / ô nhập không bị đếm 2 lần.
+// Mở thẻ nhóm: mặc định các khối cấp 1 (Bộ / Dùng chung / Riêng lẻ) thu gọn -> thấy ngay danh
+// sách bộ, bấm khối nào mở khối đó. Đang tìm kiếm / lọc sản phẩm / lọc bộ thì mở sẵn để thấy kết quả.
 function boSectionsHtml(plMap, grp) {
   const { single, shared, other } = splitByBo(plMap.entries());
+  const f = state.filters;
+  const fold = !(f.search || (f.pl && f.pl.length) || (f.bo && f.bo.length));
+  const hid = fold ? ' sec-hidden' : '';
   const colspan = columns().length;
   const meta = list => `${list.length} sản phẩm · ${list.reduce((s, [, it]) => s + it.length, 0)} SKU`;
-  const blocks = (list, secCls) => list.map(([pl, items]) => plBlockHtml(pl, items, grp, { secCls })).join('');
+  const blocks = (list, secCls) => list.map(([pl, items]) => plBlockHtml(pl, items, grp, { secCls: secCls + hid })).join('');
   let html = '';
 
   for (const [bo, list] of single) {
     const id = _plId(grp, '\u0001bo|' + bo);
-    html += secRowHtml('bo', id, 'Bộ: ' + bo, meta(list), '', colspan) + blocks(list, `sec-child-${id}`);
+    html += secRowHtml('bo', id, 'Bộ: ' + bo, meta(list), '', colspan, fold) + blocks(list, `sec-child-${id}`);
   }
   if (shared.length) {
     const sid = _plId(grp, '\u0001shared');
-    html += secRowHtml('shared', sid, SHARED_LABEL, meta(shared.flatMap(([, l]) => l)), '', colspan);
+    html += secRowHtml('shared', sid, SHARED_LABEL, meta(shared.flatMap(([, l]) => l)), '', colspan, fold);
     for (const [comp, list] of shared) {
+      // Thành phần không thu gọn riêng: mở khối Dùng chung là thấy luôn sản phẩm từng thành phần.
       const cid = _plId(grp, '\u0001comp|' + comp);
-      html += secRowHtml('comp', cid, comp, meta(list), `sec-child-${sid}`, colspan)
+      html += secRowHtml('comp', cid, comp, meta(list), `sec-child-${sid}${hid}`, colspan, false)
         + blocks(list, `sec-child-${sid} sec-child-${cid}`);
     }
   }
   if (other.length) {
     const oid = _plId(grp, '\u0001other');
-    html += secRowHtml('other', oid, OTHER_LABEL, meta(other), '', colspan) + blocks(other, `sec-child-${oid}`);
+    html += secRowHtml('other', oid, OTHER_LABEL, meta(other), '', colspan, fold) + blocks(other, `sec-child-${oid}`);
   }
   return html;
 }
 
-function secRowHtml(kind, id, label, meta, extraCls, colspan) {
-  return `<tr class="sec-row sec-${kind} ${extraCls}" data-sec-toggle="${id}"><td colspan="${colspan}"><span class="sec-label">`
+function secRowHtml(kind, id, label, meta, extraCls, colspan, collapsed) {
+  return `<tr class="sec-row sec-${kind} ${extraCls}${collapsed ? ' collapsed' : ''}" data-sec-toggle="${id}" aria-expanded="${collapsed ? 'false' : 'true'}"><td colspan="${colspan}"><span class="sec-label">`
     + `<svg class="chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`
     + `${esc(label)}<span class="sec-meta">${esc(meta)}</span></span></td></tr>`;
 }
@@ -1138,6 +1144,7 @@ function toggleSection(sec) {
   const rows = $$(`.sec-child-${id}`, tbody);
   const collapse = !sec.classList.contains('collapsed');
   sec.classList.toggle('collapsed', collapse);
+  sec.setAttribute('aria-expanded', collapse ? 'false' : 'true');
   rows.forEach(r => r.classList.toggle('sec-hidden', collapse));
   if (!collapse) {
     rows.filter(r => r.matches('.sec-row.collapsed'))
