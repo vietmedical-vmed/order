@@ -897,8 +897,8 @@ function plBlocksHtml(plMap, grp) {
 
 // Chế độ "Theo bộ" — cách chia khối ở js/bo-order.js (dùng chung với Excel). Mỗi sản phẩm
 // hiện đúng 1 lần nên tổng nhóm / ô nhập không bị đếm 2 lần.
-// Mở thẻ nhóm: mặc định các khối cấp 1 (Bộ / Dùng chung / Riêng lẻ) thu gọn -> thấy ngay danh
-// sách bộ, bấm khối nào mở khối đó. Đang tìm kiếm / lọc sản phẩm / lọc bộ thì mở sẵn để thấy kết quả.
+// Mở thẻ nhóm: mặc định mọi khối (Bộ / Dùng chung + từng thành phần / Riêng lẻ) thu gọn -> thấy
+// ngay danh sách bộ, bấm khối nào mở khối đó. Đang tìm kiếm / lọc sản phẩm / lọc bộ thì mở sẵn để thấy kết quả.
 function boSectionsHtml(plMap, grp) {
   const { single, shared, other } = splitByBo(plMap.entries());
   const f = state.filters;
@@ -917,9 +917,9 @@ function boSectionsHtml(plMap, grp) {
     const sid = _plId(grp, '\u0001shared');
     html += secRowHtml('shared', sid, SHARED_LABEL, meta(shared.flatMap(([, l]) => l)), '', colspan, fold);
     for (const [comp, list] of shared) {
-      // Thành phần không thu gọn riêng: mở khối Dùng chung là thấy luôn sản phẩm từng thành phần.
+      // Thành phần cũng thu gọn sẵn: mở khối Dùng chung thấy danh sách thành phần, bấm để xem sản phẩm.
       const cid = _plId(grp, '\u0001comp|' + comp);
-      html += secRowHtml('comp', cid, comp, meta(list), `sec-child-${sid}${hid}`, colspan, false)
+      html += secRowHtml('comp', cid, comp, meta(list), `sec-child-${sid}${hid}`, colspan, fold)
         + blocks(list, `sec-child-${sid} sec-child-${cid}`);
     }
   }
