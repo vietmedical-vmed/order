@@ -67,11 +67,12 @@ const moiCell = (moi, lt) => {
   return `<td class="c num text-[11px] ${cls}"${t}>${moi} tháng</td>`;
 };
 
+// Cột số căn giữa để thẳng với tiêu đề cột (tiêu đề luôn căn giữa).
 const numCol = (key, label, width, opts = {}) => ({
-  key, label, sort: NUM, cls: opts.cls || 'r', width,
+  key, label, sort: NUM, cls: opts.cls || 'c', width,
   aggKey: opts.aggKey || key,
-  cell: r => `<td class="${opts.cls || 'r'} num ${opts.cellCls || 'text-slate-600'}">${dash0(r[key])}</td>`,
-  agg: a => `<td class="${opts.cls || 'r'} num ${opts.aggCls || ''}">${dash0(a[opts.aggKey || key])}</td>`,
+  cell: r => `<td class="${opts.cls || 'c'} num ${opts.cellCls || 'text-slate-600'}">${dash0(r[key])}</td>`,
+  agg: a => `<td class="${opts.cls || 'c'} num ${opts.aggCls || ''}">${dash0(a[opts.aggKey || key])}</td>`,
   ...opts.override,
 });
 
@@ -111,10 +112,10 @@ const BASE_COLUMNS = [
   numCol('hang_di_duong', 'Hàng đi đường', 90),
   numCol('tong_ton', 'Tổng tồn', 80, { cellCls: 'font-semibold text-slate-800', aggCls: 'text-slate-900', override: { title: 'Tổng tồn = Tồn kho (DA) + Hàng ký gửi + Hàng đi đường − Vét thầu (GU)' } }),
   {
-    key: 'ty_le_sd_pct', label: '% SD', cls: 'r', width: 80, sort: NUM,
+    key: 'ty_le_sd_pct', label: '% SD', cls: 'c', width: 80, sort: NUM,
     title: '% sử dụng = SL TH mã bravo ÷ SL TH sản phẩm × 100 (cùng cửa sổ TH)',
-    cell: r => `<td class="r num text-slate-700">${r.ty_le_sd_pct ? `${Math.round(r.ty_le_sd_pct)}%<div class="mini-bar"><i style="width:${Math.min(100, r.ty_le_sd_pct * 5)}%"></i></div>` : '—'}</td>`,
-    agg: () => `<td class="r num text-slate-400">—</td>`,
+    cell: r => `<td class="c num text-slate-700">${r.ty_le_sd_pct ? `${Math.round(r.ty_le_sd_pct)}%<div class="mini-bar"><i style="width:${Math.min(100, r.ty_le_sd_pct * 5)}%"></i></div>` : '—'}</td>`,
+    agg: () => `<td class="c num text-slate-400">—</td>`,
   },
   numCol('sl_th_fy24', 'SL TH FY24', 90, { override: { title: 'SL thực hiện FY24 (T04/2024 – T03/2025)' } }),
   numCol('sl_th_fy25', 'SL TH FY25', 90, { override: { title: 'SL thực hiện FY25 (T04/2025 – T03/2026)' } }),
@@ -123,10 +124,10 @@ const BASE_COLUMNS = [
   numCol('tb_th', 'TB tháng TH', 95, { override: { title: 'TB tháng thực hiện = tổng SL TH ÷ số tháng có phát sinh (gộp CKNT + YTD)' } }),
   {
     // TB KH là số ở mức sản phẩm (phân loại) — dòng SKU không có giá trị riêng nên không sắp xếp được.
-    key: 'tb_kh_3_thang', label: 'TB tháng KH', cls: 'r', width: 95, sort: null,
+    key: 'tb_kh_3_thang', label: 'TB tháng KH', cls: 'c', width: 95, sort: null,
     title: 'TB tháng kế hoạch = trung bình SL kế hoạch 3 tháng gần nhất (ở mức sản phẩm)',
-    cell: () => `<td class="r num text-slate-300">—</td>`,
-    agg: a => `<td class="r num">${dash0(a.tb_kh_3_thang)}</td>`,
+    cell: () => `<td class="c num text-slate-300">—</td>`,
+    agg: a => `<td class="c num">${dash0(a.tb_kh_3_thang)}</td>`,
   },
   {
     key: 'safety_stock', label: 'Safety stock', cls: 'c', width: 90, sort: NUM,
