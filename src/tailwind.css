@@ -14,9 +14,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helv
 .scroll-area::-webkit-scrollbar-track { background: transparent; }
 
 /* Mien toggle */
-.mien-btn, .mmien-btn, .rmien-btn { color: #4b4f56; transition: all 0.15s; }
-.mien-btn:hover, .mmien-btn:hover, .rmien-btn:hover { background: #fff; }
-.mien-btn.active, .mmien-btn.active, .rmien-btn.active { background: #fff; color: #0c5dc7; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+.mien-btn, .mmien-btn, .rmien-btn, .view-btn { color: #4b4f56; transition: all 0.15s; }
+.mien-btn:hover, .mmien-btn:hover, .rmien-btn:hover, .view-btn:hover { background: #fff; }
+.mien-btn.active, .mmien-btn.active, .rmien-btn.active, .view-btn.active { background: #fff; color: #0c5dc7; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
 
 /* Tab con trong màn Cấu hình */
 .cfg-tab { padding: 6px 14px; font-size: 13px; font-weight: 500; color: #4b4f56; border-radius: 4px; background: none; border: none; cursor: pointer; white-space: nowrap; transition: all 0.15s; }
@@ -186,6 +186,27 @@ table.dt[style*="table-layout: fixed"] thead th,
 .dt tbody tr.pl-parent .chev { transition: transform 0.15s; display: inline-block; }
 .dt tbody tr.pl-parent.collapsed .chev { transform: rotate(-90deg); }
 .dt tbody tr.pl-child.hidden { display: none; }
+
+/* Dòng tiêu đề khối bộ vật tư / Dùng chung / thành phần (chế độ "Theo bộ").
+   Prefix .group-body + 2 class để thắng rule nền/sticky của 4 cột đông cứng (td:nth-child(-n+4)).
+   Ô gộp cả dòng KHÔNG sticky; nhãn bên trong sticky để luôn thấy khi cuộn ngang. */
+.group-body .dt tbody tr.sec-row td { position: static; cursor: pointer; padding: 7px 10px; border-top: 1px solid #ccd0d5; z-index: auto; }
+.group-body .dt tbody tr.sec-row .sec-label { position: sticky; left: 10px; display: inline-block; }
+.group-body .dt tbody tr.sec-row.sec-bo td { background: #e7f0fd; color: #0c4a9e; font-weight: 700; font-size: 12.5px; }
+.group-body .dt tbody tr.sec-row.sec-bo:hover td { background: #d6e6fb; }
+.group-body .dt tbody tr.sec-row.sec-shared td { background: #fdf3e1; color: #8a4b08; font-weight: 700; font-size: 12.5px; }
+.group-body .dt tbody tr.sec-row.sec-shared:hover td { background: #fbe8c6; }
+.group-body .dt tbody tr.sec-row.sec-other td { background: #eef0f3; color: #4b4f56; font-weight: 700; font-size: 12.5px; }
+.group-body .dt tbody tr.sec-row.sec-other:hover td { background: #e2e5e9; }
+.group-body .dt tbody tr.sec-row.sec-comp td { background: #fffaf0; color: #8a4b08; font-weight: 600; font-size: 12px; padding-left: 28px; }
+.group-body .dt tbody tr.sec-row.sec-comp:hover td { background: #fdf3e1; }
+.group-body .dt tbody tr.sec-row.sec-comp .sec-label { left: 28px; }
+.dt tbody tr.sec-row .chev { transition: transform 0.15s; display: inline-block; vertical-align: -2px; margin-right: 4px; }
+.dt tbody tr.sec-row.collapsed .chev { transform: rotate(-90deg); }
+.dt tbody tr.sec-row .sec-meta { font-weight: 500; font-size: 11px; opacity: 0.75; margin-left: 6px; }
+.dt tbody tr.sec-hidden { display: none; }
+/* Nhãn "N bộ" trên dòng sản phẩm dùng chung */
+.bo-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 10.5px; font-weight: 600; line-height: 16px; background: #fdf3e1; color: #8a4b08; border: 1px solid #f5d9a8; cursor: help; }
 .dt .r { text-align: right; }
 .dt .c { text-align: center; }
 .dt .num { font-variant-numeric: tabular-nums; }

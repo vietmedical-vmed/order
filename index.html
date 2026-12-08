@@ -133,6 +133,18 @@
         </button>
         <div id="fPLMenu" role="menu" class="hidden absolute left-0 top-full z-30 mt-1 w-72 max-h-72 overflow-auto bg-white border border-slate-200 rounded-md shadow-lg p-1"></div>
       </div>
+      <div id="fBoWrap" class="relative">
+        <button type="button" id="fBoBtn" class="ctl-select cursor-pointer flex items-center justify-between gap-2" style="min-width:150px" aria-haspopup="true" aria-expanded="false" aria-label="Lọc theo bộ vật tư"
+          title="Chọn bộ: hiện mọi sản phẩm thuộc bộ đó, kể cả hàng dùng chung với bộ khác">
+          <span id="fBoLabel" class="truncate">Tất cả bộ vật tư</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-slate-500 shrink-0" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="fBoMenu" role="menu" class="hidden absolute left-0 top-full z-30 mt-1 w-80 max-h-72 overflow-auto bg-white border border-slate-200 rounded-md shadow-lg p-1"></div>
+      </div>
+      <div id="viewSeg" role="group" aria-label="Cách sắp xếp sản phẩm" class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+        <button type="button" data-view="bo" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Nhóm sản phẩm theo bộ vật tư; hàng dùng cho nhiều bộ gom vào khối Dùng chung, chia theo thành phần">Theo bộ</button>
+        <button type="button" data-view="abc" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Sắp sản phẩm theo tên A→Z">A→Z</button>
+      </div>
       <select id="fCsh" class="ctl-select hidden" aria-label="Lọc theo chủ sở hữu ĐKLH" title="Chủ sở hữu ĐKLH: chọn 1 chủ sở hữu thì Tồn kho / Vét thầu / Tổng tồn / Gợi ý chỉ tính lô của chủ sở hữu đó"><option value="">Tất cả chủ sở hữu</option></select>
       <button type="button" id="fOnlyQty" class="ctl-btn hidden ml-1" aria-pressed="false"
         title="Chỉ hiện mã đã có SL yêu cầu / PM duyệt / đặt hàng. Bấm để xem toàn bộ danh mục.">Chỉ mã có số lượng</button>

@@ -547,6 +547,8 @@ async function fetchProducts(supa: SupabaseClient) {
       gia: num(v.don_gia_thau_moi),
       leadtime_ngay: num(v.leadtime_ngay),
       san_pham: v.san_pham || "",
+      // Thành phần (phan_loai_2): dùng để chia khối "Dùng chung nhiều bộ" trên màn đặt hàng.
+      thanh_phan: v.phan_loai_2 || "",
       so_thang_dat: v.so_thang_dat ?? null,
     };
   });
@@ -888,6 +890,38 @@ async function loadSpBoMap(supa: SupabaseClient): Promise<Record<string, SpBo>> 
   }
   const out: Record<string, SpBo> = {};
   for (const k of Object.keys(acc)) out[k] = { le: acc[k].le, bos: [...acc[k].bos] };
+  return out;
+}
+
+// Bộ vật tư để HIỂN THỊ (màn đặt hàng nhóm sản phẩm theo bộ):
+//   { normKey(san_pham): { bos: [tên bộ, theo thứ tự khai báo], ord: id mapping nhỏ nhất } }
+// Bỏ bộ giả "Vật tư riêng lẻ…" (sản phẩm chỉ có bộ giả -> không có trong map = chưa gán bộ).
+// Tên bộ giữ nguyên chữ gốc (đã trim); trùng sau normKey thì giữ bản xuất hiện đầu tiên.
+type BoInfo = { bos: string[]; ord: number };
+async function loadBoDisplayMap(supa: SupabaseClient): Promise<Record<string, BoInfo>> {
+  const out: Record<string, BoInfo> = {};
+  const seen: Record<string, Set<string>> = {};
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supa
+      .schema("shared").from("dm_bo_vat_tu_mapping").select("id, san_pham, bo_vat_tu")
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error("Đọc dm_bo_vat_tu_mapping: " + error.message);
+    const batch = data || [];
+    for (const r of batch) {
+      const sp = normKey(r.san_pham);
+      const bo = String(r.bo_vat_tu || "").trim().replace(/\s+/g, " ");
+      if (!sp || !bo || isVatTuLe(bo)) continue;
+      const e = out[sp] || (out[sp] = { bos: [], ord: Number(r.id) || 0 });
+      const s = seen[sp] || (seen[sp] = new Set<string>());
+      const k = normKey(bo);
+      if (s.has(k)) continue;
+      s.add(k);
+      e.bos.push(bo);
+    }
+    if (batch.length < PAGE) break;
+  }
   return out;
 }
 
@@ -1378,12 +1412,14 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   async loadOrderScreen(supa, u, [sessionId, mien]) {
     // Phase 1: fetch session-independent data in parallel
     // (san_pham cho %SD nay lay trong usage_agg -> khong con loadSanPhamMap)
-    const [sessionRaw, products0, grants] = await Promise.all([
+    const [sessionRaw, products0, grants, boDisplay] = await Promise.all([
       sessionId
         ? supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle().then(r => r.data || null)
         : Promise.resolve(null),
       fetchProducts(supa),
       getGrants(supa, u),
+      // Bộ vật tư chỉ để nhóm hiển thị — lỗi đọc thì màn vẫn chạy (frontend lùi về xem ABC).
+      loadBoDisplayMap(supa).catch((e) => { console.warn("[loadBoDisplayMap]", e); return null; }),
     ]);
 
     let session: any = sessionRaw;
@@ -1505,6 +1541,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         csh,
         ma_bravo: p.ma_bravo, code_ncc: p.code_ncc, ten_hang: p.ten_hang_hoa,
         nhom_hang: p.nhom_hang, phan_loai: p.phan_loai, nhom_san_pham: p.nhom_san_pham, bu: p.bu || "", bu_code: p.bu_code || "",
+        thanh_phan: p.thanh_phan || "",
         muc_do_sd: p.muc_do_sd,
         safety_stock: num(p.safety_stock),
         don_vi: p.don_vi || "", gia: num(p.gia), leadtime_ngay: num(p.leadtime_ngay),
@@ -1550,9 +1587,19 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     // Rows đã được lọc theo quyền (AM: BU, PM: nhóm SP) nên đều thuộc phạm vi user.
     rows.forEach((r: any) => { r.editable = true; });
 
+    // Bộ vật tư theo sản phẩm (key = normKey(phan_loai)), chỉ gồm sản phẩm đang hiển thị.
+    let bo_map: Record<string, BoInfo> | null = null;
+    if (boDisplay) {
+      bo_map = {};
+      for (const r of rows) {
+        const k = normKey(r.phan_loai);
+        if (k && boDisplay[k] && !bo_map[k]) bo_map[k] = boDisplay[k];
+      }
+    }
+
     return {
       user: { username: u.username, ho_ten: u.ho_ten, role: u.role, mien: u.mien, scope: u.scope || "" },
-      session: sessionOut, rows, action: ec.action || null, editFields: ec.editFields || [], readOnly: !ec.action,
+      session: sessionOut, rows, bo_map, action: ec.action || null, editFields: ec.editFields || [], readOnly: !ec.action,
       isCatalogOnly: !session, isAllView: mien === "ALL" && !session,
       stock_asof: (stockAsof || await latestCycledate(supa)).slice(0, 10),
     };

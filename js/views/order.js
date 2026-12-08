@@ -93,7 +93,7 @@ const BASE_COLUMNS = [
   {
     key: 'ten_hang', label: 'Tên hàng', minWidth: 240, sort: TXT,
     cell: r => `<td class="font-medium text-slate-800 leading-snug">${esc(r.ten_hang || '')}</td>`,
-    agg: (a, ctx) => `<td class="text-slate-900"><strong>${esc(ctx.pl)}</strong> <span class="text-[11px] text-slate-500 font-normal">(${ctx.count} SKU)</span></td>`,
+    agg: (a, ctx) => `<td class="text-slate-900"><strong>${esc(ctx.pl)}</strong> <span class="text-[11px] text-slate-500 font-normal">(${ctx.count} SKU)</span>${ctx.boTag || ''}</td>`,
   },
   {
     key: 'muc_do_sd', label: 'Mức độ', cls: 'c', width: 62, sort: TXT,
@@ -218,6 +218,14 @@ function bindFilterBarOnce() {
   $('#fCsh').addEventListener('change', e => { state.filters.csh = e.target.value; renderOrderBody(); updateOrderStats(); });
   initDropdown('fGrpWrap', 'fGrpBtn', 'fGrpMenu');
   initDropdown('fPLWrap', 'fPLBtn', 'fPLMenu');
+  initDropdown('fBoWrap', 'fBoBtn', 'fBoMenu');
+  $$('#viewSeg .view-btn').forEach(b => b.addEventListener('click', () => {
+    if (state.viewMode === b.dataset.view) return;
+    state.viewMode = b.dataset.view;
+    try { localStorage.setItem(VIEW_KEY, state.viewMode); } catch (_) { /* private mode */ }
+    syncViewButtons();
+    renderOrderBody();
+  }));
   $('#fOnlyQty').addEventListener('click', () => {
     state.filters.onlyWithQty = !state.filters.onlyWithQty;
     syncOnlyQtyButton();
@@ -251,6 +259,35 @@ function bindFilterBarOnce() {
   });
 }
 
+// ============ CHẾ ĐỘ XEM: THEO BỘ / A→Z ============
+const VIEW_KEY = 'order_view_mode';
+
+function loadViewMode() {
+  let v = null;
+  try { v = localStorage.getItem(VIEW_KEY); } catch (_) { /* private mode */ }
+  state.viewMode = v === 'abc' ? 'abc' : 'bo';
+}
+
+// Nhóm theo bộ chỉ khi server có trả bo_map (edge function cũ chưa có -> lùi về A→Z, ẩn nút).
+const useBoView = () => state.viewMode === 'bo' && !!state.boMap;
+
+function syncViewButtons() {
+  const seg = $('#viewSeg');
+  if (!seg) return;
+  seg.classList.toggle('hidden', !state.boMap);
+  $$('.view-btn', seg).forEach(b => {
+    const on = b.dataset.view === state.viewMode;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+// Chuẩn hoá tên giống normKey của order-api: thường, gộp khoảng trắng, "A - B" -> "a-b".
+const normKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ').replace(/\s*-\s*/g, '-');
+// Bộ vật tư của 1 sản phẩm (phan_loai): { bos: [tên bộ], ord } hoặc null (chưa gán bộ / vật tư lẻ).
+const boInfoOf = pl => (state.boMap && state.boMap[normKey(pl)]) || null;
+const bosOf = pl => { const i = boInfoOf(pl); return i ? i.bos : []; };
+
 function syncMienButtons() {
   $$('.mien-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.mien === state.mien);
@@ -259,6 +296,7 @@ function syncMienButtons() {
 }
 
 export async function initOrderView() {
+  loadViewMode();
   bindOrderInputs();
   bindPLToggles();
   bindSortHeaders();
@@ -283,6 +321,8 @@ export async function loadOrderData(pinSessionId) {
     }
     state.rows = Array.isArray(data.rows) ? data.rows : [];
     state.rowIndex = new Map(state.rows.map(r => [r.ma_bravo, r]));
+    state.boMap = data.bo_map && typeof data.bo_map === 'object' ? data.bo_map : null;
+    syncViewButtons();
     state.readOnly = !!data.readOnly;
     state.currentSession = data.session || null;
     // Giữ đúng đợt đang xem cho các lần tải lại sau (đến khi đổi miền).
@@ -519,9 +559,27 @@ function renderPLOptions() {
   renderMultiMenu({
     key: 'pl', values: pls, menu: $('#fPLMenu'), label: $('#fPLLabel'), btn: $('#fPLBtn'),
     allText: 'Tất cả sản phẩm', unit: 'sản phẩm', emptyText: 'Không có sản phẩm',
+    onChange: () => { renderBoOptions(); populateCshOptions(); refreshOrderView(); },
+  });
+  renderBoOptions();
+  populateCshOptions();
+}
+
+// Danh sách bộ vật tư — gồm các bộ có sản phẩm thuộc nhóm / sản phẩm đang chọn, sắp A→Z.
+// Chọn bộ = hiện MỌI sản phẩm thuộc bộ đó (kể cả hàng dùng chung với bộ khác).
+function renderBoOptions() {
+  const wrap = $('#fBoWrap');
+  const names = new Map();   // normKey -> tên hiển thị (bản gặp đầu)
+  rowsInGrp().filter(r => inSel(state.filters.pl, r.phan_loai))
+    .forEach(r => bosOf(r.phan_loai).forEach(b => { const k = normKey(b); if (!names.has(k)) names.set(k, b); }));
+  const bos = [...names.values()].sort(viCmp);
+  state.filters.bo = (state.filters.bo || []).filter(b => bos.includes(b));
+  if (wrap) wrap.classList.toggle('hidden', !state.boMap || !bos.length);
+  renderMultiMenu({
+    key: 'bo', values: bos, menu: $('#fBoMenu'), label: $('#fBoLabel'), btn: $('#fBoBtn'),
+    allText: 'Tất cả bộ vật tư', unit: 'bộ', emptyText: 'Không có bộ vật tư',
     onChange: () => { populateCshOptions(); refreshOrderView(); },
   });
-  populateCshOptions();
 }
 
 // Menu checkbox chọn nhiều, ghi vào state.filters[key] (mảng; rỗng = tất cả).
@@ -611,12 +669,16 @@ function filteredOrderRows() {
   return rows.filter(r => {
     if (!inSel(f.grp, r.nhom_hang)) return false;
     if (!inSel(f.pl, r.phan_loai)) return false;
+    if (f.bo && f.bo.length) {
+      const mine = new Set(bosOf(r.phan_loai).map(normKey));
+      if (!f.bo.some(b => mine.has(normKey(b)))) return false;
+    }
     // "Chỉ mã có số lượng": chỉ khi đang xem 1 đợt, lọc theo giá trị ĐÃ LƯU (không tính điền
     // sẵn gợi ý) — mã có ít nhất 1 trong SL yêu cầu / PM duyệt / đặt hàng > 0.
     if (f.onlyWithQty && state.currentSession && !hasSavedQty(r)) return false;
     if (f.search) {
       const hay = ((r.ma_bravo || '') + ' ' + (r.code_ncc || '') + ' ' + (r.ten_hang || '')
-        + ' ' + (r.phan_loai || '') + ' ' + (r.nhom_hang || '')).toLowerCase();
+        + ' ' + (r.phan_loai || '') + ' ' + (r.nhom_hang || '') + ' ' + bosOf(r.phan_loai).join(' ')).toLowerCase();
       if (!hay.includes(f.search)) return false;
     }
     return true;
@@ -826,25 +888,108 @@ function groupCardHtml(grp, plMap, gIdx) {
     <div class="group-body ${open ? '' : 'hidden'} border-t border-slate-100" data-scroll-body>
       <table class="dt">
         ${theadHtml(cols)}
-        <tbody${open ? '' : ' data-lazy="1"'}>${open ? plBlocksHtml(plMap, grp) : ''}</tbody>
+        <tbody${open ? '' : ' data-lazy="1"'}>${open ? groupBodyHtml(plMap, grp) : ''}</tbody>
       </table>
     </div>
   </div>`;
+}
+
+// Thân bảng của 1 nhóm SP: A→Z (từng sản phẩm) hoặc nhóm theo bộ vật tư.
+function groupBodyHtml(plMap, grp) {
+  return useBoView() ? boSectionsHtml(plMap, grp) : plBlocksHtml(plMap, grp);
 }
 
 function plBlocksHtml(plMap, grp) {
   return Array.from(plMap.entries()).map(([pl, items]) => plBlockHtml(pl, items, grp)).join('');
 }
 
-// Tạo plId hợp lệ cho CSS class & attribute từ string Unicode
-function _plId(grp, pl) {
-  return 'pl' + (grp + '|' + pl).split('').map(c => c.charCodeAt(0).toString(36)).join('').slice(0, 40);
+// Chế độ "Theo bộ" — trong 1 nhóm SP, mỗi sản phẩm hiện đúng 1 lần:
+//  · thuộc 1 bộ        -> khối "Bộ <tên>", sản phẩm theo thứ tự khai báo trong mapping
+//  · thuộc >= 2 bộ     -> khối "Dùng chung nhiều bộ", chia tiếp theo thành phần (phan_loai_2)
+//  · chưa gán bộ / lẻ  -> khối "Vật tư riêng lẻ / chưa gán bộ" ở cuối
+// Không lặp dòng nên tổng nhóm / ô nhập không bị đếm 2 lần.
+const NO_COMP = 'Chưa phân loại thành phần';
+
+function boSectionsHtml(plMap, grp) {
+  const single = new Map();   // tên bộ -> [[pl, items]]
+  const shared = new Map();   // thành phần -> [[pl, items]]
+  const other = [];
+  for (const [pl, items] of plMap.entries()) {
+    const bos = bosOf(pl);
+    if (bos.length === 1) {
+      if (!single.has(bos[0])) single.set(bos[0], []);
+      single.get(bos[0]).push([pl, items]);
+    } else if (bos.length >= 2) {
+      const comp = (items.find(r => r.thanh_phan) || {}).thanh_phan || NO_COMP;
+      if (!shared.has(comp)) shared.set(comp, []);
+      shared.get(comp).push([pl, items]);
+    } else {
+      other.push([pl, items]);
+    }
+  }
+  const colspan = columns().length;
+  const byName = (a, b) => viCmp(a[0], b[0]);
+  const byOrd = (a, b) => ((boInfoOf(a[0]) || {}).ord || 0) - ((boInfoOf(b[0]) || {}).ord || 0) || viCmp(a[0], b[0]);
+  const meta = list => `${list.length} sản phẩm · ${list.reduce((s, [, it]) => s + it.length, 0)} SKU`;
+  const blocks = (list, secCls) => list.map(([pl, items]) => plBlockHtml(pl, items, grp, { secCls })).join('');
+  let html = '';
+
+  for (const [bo, list] of [...single.entries()].sort(byName)) {
+    const id = _plId(grp, '\u0001bo|' + bo);
+    list.sort(byOrd);
+    html += secRowHtml('bo', id, 'Bộ: ' + bo, meta(list), '', colspan) + blocks(list, `sec-child-${id}`);
+  }
+  if (shared.size) {
+    const sid = _plId(grp, '\u0001shared');
+    const all = [...shared.values()].flat();
+    html += secRowHtml('shared', sid, 'Dùng chung nhiều bộ', meta(all), '', colspan);
+    // Thành phần A→Z, "chưa phân loại" xuống cuối
+    const comps = [...shared.entries()].sort((a, b) => (a[0] === NO_COMP) - (b[0] === NO_COMP) || viCmp(a[0], b[0]));
+    for (const [comp, list] of comps) {
+      const cid = _plId(grp, '\u0001comp|' + comp);
+      list.sort(byName);
+      html += secRowHtml('comp', cid, comp, meta(list), `sec-child-${sid}`, colspan)
+        + blocks(list, `sec-child-${sid} sec-child-${cid}`);
+    }
+  }
+  if (other.length) {
+    const oid = _plId(grp, '\u0001other');
+    other.sort(byName);
+    html += secRowHtml('other', oid, 'Vật tư riêng lẻ / chưa gán bộ', meta(other), '', colspan) + blocks(other, `sec-child-${oid}`);
+  }
+  return html;
 }
 
-function plBlockHtml(pl, items, grp) {
+function secRowHtml(kind, id, label, meta, extraCls, colspan) {
+  return `<tr class="sec-row sec-${kind} ${extraCls}" data-sec-toggle="${id}"><td colspan="${colspan}"><span class="sec-label">`
+    + `<svg class="chev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`
+    + `${esc(label)}<span class="sec-meta">${esc(meta)}</span></span></td></tr>`;
+}
+
+// Nhãn "N bộ" cho sản phẩm dùng trong nhiều bộ (rê chuột xem danh sách bộ).
+function boTagHtml(pl) {
+  const bos = bosOf(pl);
+  if (bos.length < 2) return '';
+  return ` <span class="bo-tag" title="${esc('Dùng trong: ' + bos.join(', '))}">${bos.length} bộ</span>`;
+}
+
+// Tạo plId hợp lệ cho CSS class & attribute: cấp số tăng dần cho mỗi cặp (nhóm, khoá) và nhớ lại,
+// nên cùng khoá luôn ra cùng id giữa các lần render (kể cả render lười) và 2 khoá khác nhau không
+// bao giờ trùng id. (Cách cũ cắt chuỗi mã ký tự còn 40 ký tự -> sản phẩm cùng tiền tố tên bị trùng
+// id, thu/mở và ô tổng phân loại dính nhau.)
+const _plIds = new Map();
+function _plId(grp, pl) {
+  const k = grp + '\u0000' + pl;
+  let id = _plIds.get(k);
+  if (!id) { id = 'pl' + (_plIds.size + 1).toString(36); _plIds.set(k, id); }
+  return id;
+}
+
+function plBlockHtml(pl, items, grp, opts = {}) {
   const plId = _plId(grp, pl);
   const cols = columns();
-  const ctx = { ...rowContext(), plId, pl, count: items.length };
+  const secCls = opts.secCls || '';
+  const ctx = { ...rowContext(), plId, pl, count: items.length, secCls, boTag: boTagHtml(pl) };
 
   const agg = items.reduce((a, r) => {
     a.ton_kho += Number(r.ton_kho || 0);
@@ -867,14 +1012,14 @@ function plBlockHtml(pl, items, grp) {
     return a;
   }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, sl_th_fy24: 0, sl_th_fy25: 0, sl_th_fy26_ytd: 0, tb_th: 0, tb_kh_3_thang: 0, safety_stock: 0, goi_y_dat: 0, sl_dat: 0, sl_duyet: 0, sl_dat_hang: 0 });
 
-  const parentRow = `<tr class="pl-parent" data-pl-toggle="${plId}">${cols.map(c => c.agg(agg, ctx)).join('')}</tr>`;
+  const parentRow = `<tr class="pl-parent ${secCls}" data-pl-toggle="${plId}">${cols.map(c => c.agg(agg, ctx)).join('')}</tr>`;
   const childRows = sortItems(items).map(r => productRowHtml(r, plId, cols, ctx)).join('');
   return parentRow + childRows;
 }
 
 function productRowHtml(r, plId, cols, ctx) {
   const dirty = state.changes.has(r.ma_bravo);
-  return `<tr class="pl-child pl-child-${plId} ${dirty ? 'dirty' : ''}" data-id="${esc(r.ma_bravo)}" data-pl="${plId}">
+  return `<tr class="pl-child pl-child-${plId} ${ctx.secCls || ''} ${dirty ? 'dirty' : ''}" data-id="${esc(r.ma_bravo)}" data-pl="${plId}">
     ${cols.map(c => c.cell(r, ctx)).join('')}
   </tr>`;
 }
@@ -988,7 +1133,7 @@ function bindGroupToggles() {
         const tbody = body.querySelector('tbody[data-lazy]');
         if (tbody) {   // lần đầu mở nhóm này -> dựng tbody bây giờ (render lười, xem 1.4)
           const plMap = state.orderGroupsCache && state.orderGroupsCache.get(card.dataset.grp);
-          if (plMap) tbody.innerHTML = plBlocksHtml(plMap, card.dataset.grp);
+          if (plMap) tbody.innerHTML = groupBodyHtml(plMap, card.dataset.grp);
           tbody.removeAttribute('data-lazy');
         }
         lockColumnWidths(card);
@@ -1007,6 +1152,8 @@ function bindGroupToggles() {
 function bindPLToggles() {
   $('#orderTableHost').addEventListener('click', e => {
     if (e.target.closest('input, button, a, th')) return;
+    const sec = e.target.closest('[data-sec-toggle]');
+    if (sec) { toggleSection(sec); return; }
     const row = e.target.closest('[data-pl-toggle]');
     if (!row) return;
     const plId = row.dataset.plToggle;
@@ -1016,6 +1163,23 @@ function bindPLToggles() {
     row.classList.toggle('collapsed', isOpen);
     invalidateTableMetrics();
   });
+}
+
+// Thu/mở 1 khối bộ / Dùng chung / thành phần. Dùng class riêng (sec-hidden) nên không đụng
+// trạng thái thu gọn của từng sản phẩm (pl-child.hidden). Mở khối cha thì khối con nào đang
+// thu gọn vẫn giữ thu gọn.
+function toggleSection(sec) {
+  const id = sec.dataset.secToggle;
+  const tbody = sec.closest('tbody');
+  const rows = $$(`.sec-child-${id}`, tbody);
+  const collapse = !sec.classList.contains('collapsed');
+  sec.classList.toggle('collapsed', collapse);
+  rows.forEach(r => r.classList.toggle('sec-hidden', collapse));
+  if (!collapse) {
+    rows.filter(r => r.matches('.sec-row.collapsed'))
+      .forEach(sub => $$(`.sec-child-${sub.dataset.secToggle}`, tbody).forEach(r => r.classList.add('sec-hidden')));
+  }
+  invalidateTableMetrics();
 }
 
 // ============ THỐNG KÊ ============
