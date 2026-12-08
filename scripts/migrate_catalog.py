@@ -215,6 +215,11 @@ def main():
         print(f"  · đọc sheet '{hit[1]}' ({len(df)} dòng)")
         rows = [{"bu": cell(r, df, "BU"), "nhom_san_pham": cell(r, df, "Nhóm sản phẩm"),
                  "bo_vat_tu": cell(r, df, "Bộ vật tư")} for _, r in df.iterrows()]
+        # Cột "Dòng sản phẩm" (sql/28): chỉ đẩy khi sheet có cột này, để file cũ chưa có cột
+        # không xoá trắng dòng đã gán trong DB (upsert chỉ ghi các cột được gửi).
+        if "Dòng sản phẩm" in df.columns:
+            for x, (_, r) in zip(rows, df.iterrows()):
+                x["dong_san_pham"] = cell(r, df, "Dòng sản phẩm")
         rows = dedup([x for x in rows if x["bu"] and x["nhom_san_pham"] and x["bo_vat_tu"]],
                      ["bu", "nhom_san_pham", "bo_vat_tu"])
         push(supa, "dm_bo_vat_tu", rows, on_conflict="bu,nhom_san_pham,bo_vat_tu")
