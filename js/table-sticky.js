@@ -31,12 +31,14 @@ export function lockColumnWidths(root) {
     tbl.style.width = '';
     const existing = tbl.querySelector('colgroup');
     if (existing) existing.remove();
+    // Tạm hiện mọi dòng đang thu gọn (khối bộ/dòng, sản phẩm) để đo theo nội dung đầy đủ.
+    // Không làm vậy thì khi các khối mặc định thu gọn, cột chỉ rộng bằng header; mở khối ra
+    // cột giãn thêm nhưng header nổi (clone) vẫn giữ bề rộng cũ -> lệch cột.
+    tbl.classList.add('measuring');
     const widths = [];
-    for (const c of hr.cells) {
-      const w = c.getBoundingClientRect().width;
-      if (!w) return; // bảng ẩn → bỏ qua, sẽ khoá lại khi mở
-      widths.push(Math.round(w));
-    }
+    for (const c of hr.cells) widths.push(Math.round(c.getBoundingClientRect().width));
+    tbl.classList.remove('measuring');
+    if (widths.some(w => !w)) return; // bảng ẩn → bỏ qua, sẽ khoá lại khi mở
     const cg = document.createElement('colgroup');
     widths.forEach(w => {
       const col = document.createElement('col');
