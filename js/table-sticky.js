@@ -21,11 +21,17 @@ export function didDrag() { return dragMoved; }
 // ============ ĐO & KHOÁ BỀ RỘNG CỘT ============
 // Đo bề rộng thực (table-layout auto) rồi ghim bằng <colgroup> + table-layout fixed.
 // Nhờ đó header (kể cả clone nổi) và thân bảng luôn khớp cột, không bị co lệch.
-export function lockColumnWidths(root) {
+// Cột Mã Bravo, Mã NCC, Tên hàng (index 1..3) không bao giờ hẹp hơn bề rộng tự nhiên đo được
+// (đủ hiện hết mã / tên), kể cả khi user kéo chỉnh độ rộng cột.
+const KEEP_COLS = [1, 2, 3];
+const minFor = (tbl, i) => (KEEP_COLS.includes(i) && tbl && tbl.__minCols && tbl.__minCols[i]) || 0;
+
+export function lockColumnWidths(root, opts = {}) {
   const scope = (root && root.querySelectorAll) ? root : document;
   scope.querySelectorAll('.group-body table.dt').forEach(tbl => {
     const hr = tbl.tHead && tbl.tHead.rows[0];
     if (!hr || !hr.cells.length) return;
+    if (opts.keepFixed && tbl.style.tableLayout === 'fixed') return; // giữ độ rộng user đã kéo
     // Đo khi đang auto (tạm bỏ fixed nếu đã set từ lần trước) để lấy bề rộng tự nhiên
     tbl.style.tableLayout = 'auto';
     tbl.style.width = '';
@@ -49,6 +55,7 @@ export function lockColumnWidths(root) {
     tbl.style.tableLayout = 'auto';
     tbl.style.width = '';
     tbl.__colWidths = widths; // clone nổi dùng lại
+    tbl.__minCols = widths.slice();
   });
   metricsDirty = true;
 }
@@ -107,9 +114,39 @@ function applyCloneX(entry, sx) {
   entry.cloneTable.style.transform = 'translateX(' + (-sx) + 'px)';
 }
 
+// Ghi bề rộng cột THỰC của bảng gốc sang clone nổi. Bảng gốc là auto layout + width 100%, nên
+// cột có thể đổi sau khi dựng clone (đổi cỡ cửa sổ / zoom trình duyệt, mở khối…); clone bề rộng
+// cố định thì phải chép lại, nếu không header nổi lệch so với thân bảng.
+function syncCloneWidths(e) {
+  const hr = e.table.tHead && e.table.tHead.rows[0];
+  const cg = e.cloneTable.querySelector('colgroup');
+  if (!hr || !cg) return;
+  const w = [];
+  for (const c of hr.cells) w.push(Math.round(c.getBoundingClientRect().width));
+  if (!w.length || w.some(x => !x)) return; // bảng đang ẩn
+  const old = e.cloneTable.__colWidths || [];
+  if (w.length === old.length && w.every((x, i) => x === old[i])) return;
+  for (let i = 0; i < cg.children.length && i < w.length; i++) cg.children[i].style.width = w[i] + 'px';
+  e.cloneTable.style.width = w.reduce((a, b) => a + b, 0) + 'px';
+  e.cloneTable.__colWidths = w;
+  if (e.fInner) e.fInner.style.width = e.table.scrollWidth + 'px';
+}
+
+function pageHeaderHeight() {
+  const h = document.querySelector('header.sticky') || document.querySelector('header');
+  return h ? h.offsetHeight : 96;
+}
+
 function measure() {
   const y = window.scrollY;
+  // Khung trên có thể cao lên / thấp xuống khi đổi cỡ cửa sổ (bộ lọc xuống dòng) -> đo lại.
+  const ho = pageHeaderHeight();
+  if (ho !== headerOffset) {
+    headerOffset = ho;
+    registry.forEach(e => { e.container.style.top = ho + 'px'; });
+  }
   registry.forEach(e => {
+    syncCloneWidths(e);
     const r = e.body.getBoundingClientRect();
     e.top = r.top + y;
     e.bottom = r.bottom + y;
@@ -164,7 +201,7 @@ function switchToFixed(tbl) {
   const cg = tbl.querySelector('colgroup');
   if (!cg) return;
   const widths = [];
-  for (const c of hr.cells) widths.push(Math.round(c.getBoundingClientRect().width));
+  for (const c of hr.cells) widths.push(Math.max(Math.round(c.getBoundingClientRect().width), minFor(tbl, widths.length)));
   for (let i = 0; i < cg.children.length && i < widths.length; i++) {
     cg.children[i].style.width = widths[i] + 'px';
     cg.children[i].style.minWidth = '';
@@ -191,7 +228,7 @@ function bindColResizeGlobal() {
     if (!colResizeTarget) return;
     e.preventDefault();
     const dx = e.pageX - colResizeTarget.startX;
-    const newW = Math.max(40, colResizeTarget.startWidth + dx);
+    const newW = Math.max(40, minFor(colResizeTarget.table, colResizeTarget.colIdx), colResizeTarget.startWidth + dx);
     applyColWidth(colResizeTarget.table, colResizeTarget.colIdx, newW);
     if (colResizeTarget.cloneTable) applyColWidth(colResizeTarget.cloneTable, colResizeTarget.colIdx, newW);
   });
@@ -238,8 +275,7 @@ function bindColResize(card) {
 }
 
 function buildFloatingHeaders() {
-  const pageHeader = document.querySelector('header.sticky') || document.querySelector('header');
-  headerOffset = pageHeader ? pageHeader.offsetHeight : 96;
+  headerOffset = pageHeaderHeight();
 
   observer = new IntersectionObserver(entries => {
     entries.forEach(en => {
@@ -336,7 +372,12 @@ function bindGlobalDragHandlers() {
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { applyStickyCols(); invalidateTableMetrics(); }, 150);
+    resizeTimer = setTimeout(() => {
+      lockColumnWidths(null, { keepFixed: true });   // đo lại theo bề rộng khung mới
+      syncScrollWidths();
+      applyStickyCols();
+      invalidateTableMetrics();                      // measure() chép bề rộng mới sang header nổi
+    }, 150);
   }, { passive: true });
 }
 bindGlobalDragHandlers();
