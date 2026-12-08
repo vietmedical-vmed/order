@@ -86,6 +86,30 @@ async function exportCatalogToExcel() {
   }
 }
 
+// Màn PM duyệt (tách Miền Bắc / Miền Nam): mỗi cột tồn / tiêu thụ xuất thành 2 cột theo miền.
+// Số miền đợt lấy từ dòng xuất (server), số miền còn lại lấy từ dòng trên màn (r.other).
+const MIEN_LABEL = { MB: 'Miền Bắc', MN: 'Miền Nam' };
+const SPLIT_EXPORT = [
+  ['Tồn kho (DA)', 'ton_kho', 11], ['Hàng ký gửi', 'hang_ktv_bv', 11], ['Vét thầu (GU)', 'hang_vet_thau', 12],
+  ['Hàng đi đường', 'hang_di_duong', 12], ['Tổng tồn', 'tong_ton', 10],
+];
+const SPLIT_EXPORT_2 = [['% SD', 'ty_le_sd_pct', 8], ['TB tháng TH', 'tb_th', 13], ['TB KH', 'tb_kh_3_thang', 10]];
+function regionExportCols(sessMien) {
+  const other = r => ((state.rowIndex && state.rowIndex.get(r.ma_bravo)) || {}).other || {};
+  const pick = (r, m) => (m === sessMien ? r : other(r));
+  const fmtV = (k, x) => (k === 'ty_le_sd_pct' ? pctInt(x[k]) : num0(x[k]));
+  const split = list => list.flatMap(([h, k, wch]) => ['MB', 'MN'].map(m => ({
+    h: `${h} - ${MIEN_LABEL[m]}`, wch: wch + 6, v: r => fmtV(k, pick(r, m)),
+  })));
+  return {
+    stock: split(SPLIT_EXPORT),
+    usage: [
+      ...split(SPLIT_EXPORT_2),
+      ...['MB', 'MN'].map(m => ({ h: `MoI (tháng) - ${MIEN_LABEL[m]}`, wch: 17, v: r => moi(pick(r, m)) })),
+    ],
+  };
+}
+
 // Xuất đợt đặt hàng (có session).
 async function exportSessionToExcel(session) {
   const sess = session;
@@ -98,6 +122,10 @@ async function exportSessionToExcel(session) {
     ]);
     const rows = data.rows || [];
     if (!rows.length) { toast('Đợt này chưa có SKU nào', 'error'); return; }
+    if (state.otherMien && state.user && state.user.role === 'PM') {
+      exportSessionByRegion(XLSX, data, sess, rows);
+      return;
+    }
     const header = ['STT','Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
       'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
@@ -136,6 +164,41 @@ async function exportSessionToExcel(session) {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+// Bản xuất của màn PM: cùng các cột như bản thường, cột tồn / tiêu thụ tách 2 miền.
+function exportSessionByRegion(XLSX, data, sess, rows) {
+  const { stock, usage } = regionExportCols(sess.mien);
+  const cols = [
+    { h: 'STT', wch: 5, v: (r, i) => i + 1 },
+    { h: 'Mã Bravo', wch: 14, v: r => r.ma_bravo }, { h: 'Mã NCC', wch: 14, v: r => r.code_ncc },
+    { h: 'Tên hàng', wch: 34, v: r => r.ten_hang }, { h: 'Nhóm hàng', wch: 18, v: r => r.nhom_hang },
+    { h: 'Phân loại', wch: 18, v: r => r.phan_loai },
+    { h: 'Chủ sở hữu ĐKLH', wch: 18, v: r => r.chu_so_huu || '' }, { h: 'Mức độ SD', wch: 14, v: r => r.muc_do_sd || '' },
+    ...stock,
+    { h: 'SL TH FY24', wch: 12, v: r => num0(r.sl_th_fy24) }, { h: 'SL TH FY25', wch: 12, v: r => num0(r.sl_th_fy25) },
+    { h: 'SL TH FY26 YTD', wch: 14, v: r => num0(r.sl_th_fy26_ytd) },
+    ...usage,
+    { h: 'Safety stock', wch: 11, v: r => num0(r.safety_stock) }, { h: 'Số tháng đặt', wch: 11, v: r => num0(r.so_thang_dat) },
+    { h: 'Leadtime (tháng)', wch: 13, v: r => num0(r.leadtime_thang) }, { h: 'Gợi ý', wch: 9, v: r => num0(r.goi_y_dat) },
+    { h: 'SL yêu cầu', wch: 11, v: r => num0(r.sl_yeu_cau) }, { h: 'SL PM duyệt', wch: 12, v: r => num0(r.sl_pm_duyet) },
+    { h: 'SL đặt hàng', wch: 12, v: r => num0(r.sl_dat_hang) },
+    { h: 'DM', wch: 16, v: r => r.de_nghi_mua_hang || '' }, { h: 'PO', wch: 16, v: r => r.po || '' },
+    { h: 'Ghi chú yêu cầu', wch: 24, v: r => r.ghi_chu_dat || '' }, { h: 'Ghi chú PM duyệt', wch: 24, v: r => r.ghi_chu_duyet || '' },
+    { h: 'Ghi chú đặt hàng', wch: 24, v: r => r.ghi_chu_dat_hang || '' },
+  ];
+  const aoa = [withBo(cols.map(c => c.h), BO_HEADER)];
+  orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }, i) => {
+    aoa.push(withBo(cols.map(c => c.v(r, i)), [khoi, bosOf(r.phan_loai).join(', ')]));
+  });
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = withBo(cols.map(c => ({ wch: c.wch })), BO_COLS);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Đặt hàng');
+  const se = data.session || sess;
+  const fname = `dat-hang_${String(se.ten_dot || 'dot').replace(/\s+/g, '-')}_${se.mien || ''}_2-mien_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  XLSX.writeFile(wb, fname);
+  toast(`Đã xuất ${rows.length} dòng ra Excel (.xlsx), số tồn / tiêu thụ tách 2 miền`);
 }
 
 // Entry point: có đợt → xuất đợt, không có → xuất bảng thông tin.

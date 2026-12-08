@@ -1465,17 +1465,25 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     const itemMap: Record<string, any> = {};
     let stockMap: any = {}, indicatorMap: any = {}, stockAsof = "";
     let cshMap: CshMap | null = null;
+    // PM xem 1 đợt: kèm tồn kho + chỉ số của MIỀN CÒN LẠI để so 2 miền (màn duyệt tách cột Bắc/Nam).
+    // Miền còn lại chỉ để tham khảo: tồn đầy đủ (không khoá theo CSH của đợt).
+    const otherMien = (u.role === "PM" && session && (effMien === "MB" || effMien === "MN"))
+      ? (effMien === "MB" ? "MN" : "MB") : null;
+    let otherStock: any = null, otherInd: any = null;
 
     if (effMien === "MB" || effMien === "MN") {
       const needCsh = CSH_MIENS.has(effMien) && products.some((p: any) => usesCsh(effMien, p.nhom_san_pham));
-      const [sm, ind, sa, its, cm] = await Promise.all([
+      const [sm, ind, sa, its, cm, os, oi] = await Promise.all([
         stockMapFor(supa, effMien, ngayMo),
         loadCachedIndicators(supa, effMien),
         resolveStockCycledate(supa, effMien, ngayMo),
         session ? supa.schema("app_order").from("order_items").select("*").eq("session_id", session.session_id).then(r => r.data || []) : Promise.resolve([]),
         needCsh ? cshStockMapFor(supa, effMien, ngayMo) : Promise.resolve(null),
+        otherMien ? stockMapFor(supa, otherMien, ngayMo) : Promise.resolve(null),
+        otherMien ? loadCachedIndicators(supa, otherMien) : Promise.resolve(null),
       ]);
       stockMap = sm; indicatorMap = ind; stockAsof = sa; cshMap = cm;
+      otherStock = os; otherInd = oi;
       // Đợt gắn CSH: khoá màn hình vào CSH đó (tồn = tồn của CSH, mã chưa có lô của CSH -> 0).
       if (cm && session && session.csh_dklh) {
         stockMap = applySessionCsh(products, stockMap, cm, effMien, session.csh_dklh);
@@ -1554,8 +1562,19 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
           };
         }
       }
+      let other: Record<string, number> | null = null;
+      if (otherStock && otherInd) {
+        const os = otherStock[maKey(p.ma_bravo)] || {};
+        const oi = otherInd[maKey(p.ma_bravo)] || {};
+        other = {
+          ton_kho: num(os.ton_kho), hang_ktv_bv: num(os.hang_ktv_bv),
+          hang_vet_thau: num(os.hang_vet_thau), hang_di_duong: num(os.hang_di_duong), tong_ton: num(os.tong_ton),
+          ty_le_sd_pct: num(oi.ty_le_sd_pct), tb_th: num(oi.tb_th),
+          tb_kh_3_thang: Math.round(num(oi.tb_kh_3_thang)),
+        };
+      }
       return {
-        csh,
+        csh, other,
         ma_bravo: p.ma_bravo, code_ncc: p.code_ncc, ten_hang: p.ten_hang_hoa,
         nhom_hang: p.nhom_hang, phan_loai: p.phan_loai, nhom_san_pham: p.nhom_san_pham, bu: p.bu || "", bu_code: p.bu_code || "",
         thanh_phan: p.thanh_phan || "",
@@ -1624,7 +1643,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
     return {
       user: { username: u.username, ho_ten: u.ho_ten, role: u.role, mien: u.mien, scope: u.scope || "" },
-      session: sessionOut, rows, bo_map, bo_dong, action: ec.action || null, editFields: ec.editFields || [], readOnly: !ec.action,
+      session: sessionOut, rows, bo_map, bo_dong, other_mien: otherMien, action: ec.action || null, editFields: ec.editFields || [], readOnly: !ec.action,
       isCatalogOnly: !session, isAllView: mien === "ALL" && !session,
       stock_asof: (stockAsof || await latestCycledate(supa)).slice(0, 10),
     };

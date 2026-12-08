@@ -205,7 +205,106 @@ const SESSION_COLUMNS = [
 ];
 
 function columns() {
-  return state.currentSession ? BASE_COLUMNS.concat(SESSION_COLUMNS) : BASE_COLUMNS;
+  if (!state.currentSession) return BASE_COLUMNS;
+  return (regionMode() ? regionColumns() : BASE_COLUMNS).concat(SESSION_COLUMNS);
+}
+
+// ============ MÀN PM DUYỆT: TÁCH CỘT MIỀN BẮC / MIỀN NAM ============
+// Đợt chỉ thuộc 1 miền (ô nhập SL, Gợi ý theo miền đợt). PM xem đợt thì server kèm số của miền
+// còn lại (r.other) để so 2 miền: các cột tồn / tiêu thụ tách 2 cột con Bắc - Nam, cột con của
+// miền đợt tô nổi bật, miền kia chỉ tham khảo. Mức độ không tách (danh mục chỉ có 1 giá trị).
+// Nhóm "Chỉ số kế hoạch" (FY, Safety stock, Số tháng đặt, Leadtime — số của miền đợt) mặc định
+// ẩn, gom thành 1 nút trên header; bấm để hiện / ẩn (nhớ trong localStorage).
+const SPLIT_KEYS = new Set(['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'ty_le_sd_pct', 'tb_th', 'tb_kh_3_thang', 'moi']);
+const KH_KEYS = new Set(['sl_th_fy24', 'sl_th_fy25', 'sl_th_fy26_ytd', 'safety_stock', 'so_thang_dat', 'leadtime_thang']);
+const KH_GROUP = 'Chỉ số kế hoạch';
+const KH_SHOW_KEY = 'order_show_kh';
+const MIENS = ['MB', 'MN'];
+const MIEN_LABEL = { MB: 'Miền Bắc', MN: 'Miền Nam' };
+
+export const regionMode = () => !!(state.currentSession && state.otherMien && state.user && state.user.role === 'PM');
+
+// Số của 1 miền cho 1 dòng (hoặc dòng tổng): miền đợt = chính dòng, miền kia = r.other.
+export function regRow(x, m) {
+  return m === state.currentSession.mien ? x : { ...x, ...(x.other || {}) };
+}
+
+// Đánh dấu ô của miền đợt (tô nền nhạt) mà không phải sửa từng hàm cell của cột gốc.
+const markCur = (html, cur) => (cur ? html.replace('<td', '<td data-cur="1"') : html);
+
+const KH_TOGGLE_COL = {
+  key: '__kh', label: '', cls: 'c', width: 70, sort: null, toggle: true,
+  thHtml: `<button type="button" class="kh-toggle" data-kh-toggle aria-expanded="false" title="Hiện ${KH_KEYS.size} cột: SL TH FY24 / FY25 / FY26, Safety stock, Số tháng đặt, Leadtime">Chỉ số KH<br><span class="kh-toggle-sub">${KH_KEYS.size} cột ▸</span></button>`,
+  cell: () => '<td class="kh-gap"></td>',
+  agg: () => '<td class="kh-gap"></td>',
+};
+
+function regionColumns() {
+  const sess = state.currentSession.mien;
+  const kh = BASE_COLUMNS.filter(c => KH_KEYS.has(c.key)).map(c => ({
+    ...c, group: KH_GROUP,
+    groupHtml: `<button type="button" class="kh-toggle on" data-kh-toggle aria-expanded="true" title="Ẩn nhóm cột">${KH_GROUP} · Ẩn</button>`,
+  }));
+  const out = [];
+  for (const c of BASE_COLUMNS) {
+    if (KH_KEYS.has(c.key)) continue;
+    if (c.key === 'goi_y_dat') out.push(...(state.showKh ? kh : [KH_TOGGLE_COL]));
+    if (!SPLIT_KEYS.has(c.key)) { out.push(c); continue; }
+    for (const m of MIENS) {
+      const cur = m === sess;
+      out.push({
+        ...c, key: `${c.key}@${m}`, label: MIEN_LABEL[m], group: c.label, width: 80,
+        cls: (c.cls || '') + (cur ? ' reg-cur' : ''),
+        title: `${c.label} — ${MIEN_LABEL[m]}${cur ? ' (miền của đợt)' : ' (tham khảo)'}`,
+        cell: (r, ctx) => markCur(c.cell(regRow(r, m), ctx), cur),
+        agg: (a, ctx) => markCur(c.agg(regRow(a, m), ctx), cur),
+      });
+    }
+  }
+  return out;
+}
+
+function loadShowKh() {
+  try { state.showKh = localStorage.getItem(KH_SHOW_KEY) === '1'; } catch (_) { /* private mode */ }
+}
+
+// Đổi số cột phải dựng lại bảng; giữ nguyên nhóm đang mở, khối / sản phẩm đang mở-thu và vị trí
+// cuộn để bấm nút không làm mất chỗ đang xem (id khối / sản phẩm ổn định giữa các lần render).
+function toggleKh() {
+  state.showKh = !state.showKh;
+  try { localStorage.setItem(KH_SHOW_KEY, state.showKh ? '1' : '0'); } catch (_) { /* private mode */ }
+  const host = $('#orderTableHost');
+  const open = $$('.group-card', host).filter(c => {
+    const b = c.querySelector('[data-scroll-body]');
+    return b && !b.classList.contains('hidden');
+  }).map(c => ({ grp: c.dataset.grp, sx: c.querySelector('[data-scroll-body]').scrollLeft }));
+  const openSecs = new Set($$('tr.sec-row:not(.collapsed)', host).map(r => r.dataset.secToggle));
+  const closedPls = new Set($$('tr.pl-parent.collapsed', host).map(r => r.dataset.plToggle));
+  const y = window.scrollY;
+
+  renderOrderBody();
+
+  const cardOf = grp => $$('.group-card', host).find(c => c.dataset.grp === grp);
+  for (const { grp } of open) {
+    const card = cardOf(grp);
+    if (!card) continue;
+    // Mở nhóm trước (lần mở đầu dựng tbody lười), rồi mở lại các khối / thu lại các sản phẩm.
+    if (card.querySelector('[data-scroll-body]').classList.contains('hidden')) card.querySelector('[data-toggle]').click();
+    const tbody = card.querySelector('tbody');
+    $$('tr.sec-row.collapsed', tbody).forEach(r => { if (openSecs.has(r.dataset.secToggle)) toggleSection(r); });
+    $$('tr.pl-parent', tbody).forEach(r => {
+      if (!closedPls.has(r.dataset.plToggle)) return;
+      r.classList.add('collapsed');
+      $$(`.pl-child-${r.dataset.plToggle}`, tbody).forEach(c => c.classList.add('hidden'));
+    });
+  }
+  window.scrollTo(0, y);
+  for (const { grp, sx } of open) {
+    const card = cardOf(grp);
+    const body = card && card.querySelector('[data-scroll-body]');
+    if (body) { body.scrollLeft = sx; body.dispatchEvent(new Event('scroll')); }
+  }
+  invalidateTableMetrics();
 }
 
 // ============ KHỞI TẠO MÀN HÌNH ============
@@ -214,6 +313,10 @@ let _filterBound = false;
 function bindFilterBarOnce() {
   if (_filterBound) return;
   _filterBound = true;
+  // Nút "Chỉ số KH" trên header nổi (clone nằm ngoài #orderTableHost).
+  document.addEventListener('click', e => {
+    if (e.target.closest('.floating-thead-container [data-kh-toggle]')) toggleKh();
+  });
   $('#btnNewSession').addEventListener('click', openCreateSessionModal);
   const btnExport = $('#btnExport');
   if (btnExport) btnExport.onclick = () => exportToExcel();
@@ -288,6 +391,7 @@ function syncMienSelect() {
 
 export async function initOrderView() {
   loadViewMode();
+  loadShowKh();
   bindOrderInputs();
   bindPLToggles();
   bindSortHeaders();
@@ -317,6 +421,7 @@ export async function loadOrderData(pinSessionId) {
     syncViewButtons();
     state.readOnly = !!data.readOnly;
     state.currentSession = data.session || null;
+    state.otherMien = data.session && data.other_mien ? data.other_mien : null;
     // Giữ đúng đợt đang xem cho các lần tải lại sau (đến khi đổi miền).
     state.pinnedSessionId = data.session ? data.session.session_id : null;
     state.currentAction = data.action || null;
@@ -343,6 +448,7 @@ export async function loadOrderData(pinSessionId) {
     const retry = $('#orderRetry');
     if (retry) retry.onclick = () => loadOrderData(pinSessionId);
     state.currentSession = null;
+    state.otherMien = null;
     state.currentAction = null;
     state.editFields = [];
     state.filters.onlyWithQty = false;
@@ -697,6 +803,10 @@ function filteredOrderRows() {
 
 // ============ 3.7: SẮP XẾP CỘT ============
 function sortValue(r, key) {
+  if (key.includes('@')) {   // cột tách miền (màn PM): "ton_kho@MN"
+    const [k, m] = key.split('@');
+    return sortValue(regRow(r, m), k);
+  }
   if (key === 'sl_dat' || key === 'sl_duyet' || key === 'sl_dat_hang') return qtyEffective(r, key);
   if (key === 'moi') return moiOf(r) ?? -1;   // không tính được -> xuống cuối khi xếp giảm dần
   return r[key];
@@ -732,14 +842,26 @@ function bindSortHeaders() {
   });
 }
 
+// Header 1 hàng; có cột thuộc nhóm (c.group, màn PM) thì 2 hàng: hàng trên = tên nhóm (colspan)
+// + các cột không nhóm (rowspan 2), hàng dưới = cột con. data-col-idx luôn là chỉ số cột lá.
 function theadHtml(cols) {
-  const cells = cols.map((c, i) => {
+  const leaf = (c, i, extra = '') => {
     const w = c.width ? `width:${c.width}px` : (c.minWidth ? `min-width:${c.minWidth}px` : '');
     const title = c.title ? ` title="${esc(c.title)}"` : '';
     const handle = `<span class="col-resize-handle" data-col-idx="${i}"></span>`;
-    return `<th class="${c.cls || ''}" style="${w}"${title}>${esc(c.label)}${handle}</th>`;
-  }).join('');
-  return `<thead><tr>${cells}</tr></thead>`;
+    return `<th class="${c.cls || ''}" style="${w}"${title}${extra}>${c.thHtml || esc(c.label)}${handle}</th>`;
+  };
+  if (!cols.some(c => c.group)) return `<thead><tr>${cols.map((c, i) => leaf(c, i)).join('')}</tr></thead>`;
+  let top = '', sub = '';
+  for (let i = 0; i < cols.length;) {
+    const c = cols[i];
+    if (!c.group) { top += leaf(c, i, ' rowspan="2"'); i++; continue; }
+    let j = i;
+    while (j < cols.length && cols[j].group === c.group) { sub += leaf(cols[j], j); j++; }
+    top += `<th class="th-group" colspan="${j - i}">${c.groupHtml || esc(c.group)}</th>`;
+    i = j;
+  }
+  return `<thead><tr>${top}</tr><tr class="th-sub">${sub}</tr></thead>`;
 }
 
 // ============ RENDER BẢNG ============
@@ -1032,6 +1154,15 @@ function plBlockHtml(pl, items, grp, opts = {}) {
     return a;
   }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, sl_th_fy24: 0, sl_th_fy25: 0, sl_th_fy26_ytd: 0, tb_th: 0, tb_kh_3_thang: 0, safety_stock: 0, goi_y_dat: 0, sl_dat: 0, sl_duyet: 0, sl_dat_hang: 0 });
 
+  if (regionMode()) {
+    agg.other = items.reduce((o, r) => {
+      const x = r.other || {};
+      for (const k of ['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'tb_th']) o[k] += Number(x[k] || 0);
+      o.tb_kh_3_thang = Math.max(o.tb_kh_3_thang, Number(x.tb_kh_3_thang || 0));   // mức sản phẩm, không cộng
+      return o;
+    }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, tb_th: 0, tb_kh_3_thang: 0 });
+  }
+
   const parentRow = `<tr class="pl-parent ${secCls}" data-pl-toggle="${plId}">${cols.map(c => c.agg(agg, ctx)).join('')}</tr>`;
   const childRows = sortItems(items).map(r => productRowHtml(r, plId, cols, ctx)).join('');
   return parentRow + childRows;
@@ -1171,6 +1302,7 @@ function bindGroupToggles() {
 // lười (1.4) dựng tbody sau khi mở vẫn hoạt động đúng vì không cần bind lại.
 function bindPLToggles() {
   $('#orderTableHost').addEventListener('click', e => {
+    if (e.target.closest('[data-kh-toggle]')) { toggleKh(); return; }
     if (e.target.closest('input, button, a, th')) return;
     const sec = e.target.closest('[data-sec-toggle]');
     if (sec) { toggleSection(sec); return; }

@@ -15,6 +15,8 @@ export const state = {
   boMap: null,       // { normKey(phan_loai): { bos: [tên bộ], ord } } — null = server chưa trả (lùi về A→Z)
   boDong: null,      // { normKey(bo_vat_tu): dòng sản phẩm } — null/{} = không chia theo dòng
   viewMode: 'bo',    // 'bo' = nhóm theo bộ vật tư, 'abc' = sản phẩm A→Z (nhớ trong localStorage)
+  otherMien: null,   // PM xem 1 đợt: miền còn lại mà server kèm số (r.other) -> màn tách cột Bắc/Nam
+  showKh: false,     // màn PM: hiện nhóm cột "Chỉ số kế hoạch" (nhớ trong localStorage)
   sort: { key: null, dir: 1 },   // 3.7: sắp xếp cột trong từng phân loại (dir 1 tăng, -1 giảm)
 };
 

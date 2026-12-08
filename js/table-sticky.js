@@ -18,6 +18,22 @@ let dragMoved = false;
 // Cho phép màn đặt hàng phân biệt "click để sắp xếp" với "kéo ngang thead để cuộn".
 export function didDrag() { return dragMoved; }
 
+// Ô header của từng cột lá, theo thứ tự cột. Header 1 hàng: chính hàng đó. Header 2 hàng (màn PM):
+// ô hàng trên có rowspan 2 là cột lá; ô nhóm (colspan n) thay bằng n ô kế tiếp của hàng dưới.
+export function leafHeaderCells(tbl) {
+  const rows = tbl && tbl.tHead ? tbl.tHead.rows : [];
+  if (!rows.length) return [];
+  if (rows.length === 1) return [...rows[0].cells];
+  const sub = [...rows[1].cells];
+  const out = [];
+  let k = 0;
+  for (const c of rows[0].cells) {
+    if (c.rowSpan > 1) out.push(c);
+    else for (let n = 0; n < c.colSpan; n++) out.push(sub[k++]);
+  }
+  return out.filter(Boolean);
+}
+
 // ============ ĐO & KHOÁ BỀ RỘNG CỘT ============
 // Đo bề rộng thực (table-layout auto) rồi ghim bằng <colgroup> + table-layout fixed.
 // Nhờ đó header (kể cả clone nổi) và thân bảng luôn khớp cột, không bị co lệch.
@@ -29,8 +45,8 @@ const minFor = (tbl, i) => (KEEP_COLS.includes(i) && tbl && tbl.__minCols && tbl
 export function lockColumnWidths(root, opts = {}) {
   const scope = (root && root.querySelectorAll) ? root : document;
   scope.querySelectorAll('.group-body table.dt').forEach(tbl => {
-    const hr = tbl.tHead && tbl.tHead.rows[0];
-    if (!hr || !hr.cells.length) return;
+    const leaves = leafHeaderCells(tbl);
+    if (!leaves.length) return;
     if (opts.keepFixed && tbl.style.tableLayout === 'fixed') return; // giữ độ rộng user đã kéo
     // Đo khi đang auto (tạm bỏ fixed nếu đã set từ lần trước) để lấy bề rộng tự nhiên
     tbl.style.tableLayout = 'auto';
@@ -42,7 +58,7 @@ export function lockColumnWidths(root, opts = {}) {
     // cột giãn thêm nhưng header nổi (clone) vẫn giữ bề rộng cũ -> lệch cột.
     tbl.classList.add('measuring');
     const widths = [];
-    for (const c of hr.cells) widths.push(Math.round(c.getBoundingClientRect().width));
+    for (const c of leaves) widths.push(Math.round(c.getBoundingClientRect().width));
     tbl.classList.remove('measuring');
     if (widths.some(w => !w)) return; // bảng ẩn → bỏ qua, sẽ khoá lại khi mở
     const cg = document.createElement('colgroup');
@@ -70,11 +86,11 @@ export function applyStickyCols(root) {
     if (w && w.length >= 3) {
       [w1, w2, w3] = w;
     } else {
-      const hr = tbl.tHead && tbl.tHead.rows[0];
-      if (!hr || hr.cells.length < 4) return;
-      w1 = hr.cells[0].getBoundingClientRect().width;
-      w2 = hr.cells[1].getBoundingClientRect().width;
-      w3 = hr.cells[2].getBoundingClientRect().width;
+      const lc = leafHeaderCells(tbl);
+      if (lc.length < 4) return;
+      w1 = lc[0].getBoundingClientRect().width;
+      w2 = lc[1].getBoundingClientRect().width;
+      w3 = lc[2].getBoundingClientRect().width;
     }
     if (!w1) return; // bảng đang ẩn
     tbl.style.setProperty('--l1', '0px');
@@ -118,11 +134,11 @@ function applyCloneX(entry, sx) {
 // cột có thể đổi sau khi dựng clone (đổi cỡ cửa sổ / zoom trình duyệt, mở khối…); clone bề rộng
 // cố định thì phải chép lại, nếu không header nổi lệch so với thân bảng.
 function syncCloneWidths(e) {
-  const hr = e.table.tHead && e.table.tHead.rows[0];
+  const leaves = leafHeaderCells(e.table);
   const cg = e.cloneTable.querySelector('colgroup');
-  if (!hr || !cg) return;
+  if (!leaves.length || !cg) return;
   const w = [];
-  for (const c of hr.cells) w.push(Math.round(c.getBoundingClientRect().width));
+  for (const c of leaves) w.push(Math.round(c.getBoundingClientRect().width));
   if (!w.length || w.some(x => !x)) return; // bảng đang ẩn
   const old = e.cloneTable.__colWidths || [];
   if (w.length === old.length && w.every((x, i) => x === old[i])) return;
@@ -196,12 +212,12 @@ let colResizeTarget = null; // { table, colIdx, startX, startWidth, col, cloneCo
 // Chuyển bảng auto → fixed khi user bắt đầu resize (đo bề rộng thực tại thời điểm đó).
 function switchToFixed(tbl) {
   if (tbl.style.tableLayout === 'fixed') return;
-  const hr = tbl.tHead && tbl.tHead.rows[0];
-  if (!hr) return;
+  const leaves = leafHeaderCells(tbl);
+  if (!leaves.length) return;
   const cg = tbl.querySelector('colgroup');
   if (!cg) return;
   const widths = [];
-  for (const c of hr.cells) widths.push(Math.max(Math.round(c.getBoundingClientRect().width), minFor(tbl, widths.length)));
+  for (const c of leaves) widths.push(Math.max(Math.round(c.getBoundingClientRect().width), minFor(tbl, widths.length)));
   for (let i = 0; i < cg.children.length && i < widths.length; i++) {
     cg.children[i].style.width = widths[i] + 'px';
     cg.children[i].style.minWidth = '';
@@ -305,11 +321,11 @@ function buildFloatingHeaders() {
       if (val) cloneTable.style.setProperty(v, val);
     });
     // Clone header phải khớp chính xác bề rộng cột thực tế của bảng gốc (auto layout).
-    const hr = thead.rows[0];
-    if (hr && hr.cells.length) {
+    const leaves = leafHeaderCells(table);
+    if (leaves.length) {
       const cg = document.createElement('colgroup');
       const actualW = [];
-      for (const c of hr.cells) actualW.push(Math.round(c.getBoundingClientRect().width));
+      for (const c of leaves) actualW.push(Math.round(c.getBoundingClientRect().width));
       actualW.forEach(w => { const col = document.createElement('col'); col.style.width = w + 'px'; cg.appendChild(col); });
       cloneTable.appendChild(cg);
       cloneTable.style.tableLayout = 'fixed';
