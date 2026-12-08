@@ -925,6 +925,22 @@ async function loadBoDisplayMap(supa: SupabaseClient): Promise<Record<string, Bo
   return out;
 }
 
+// Dòng sản phẩm của bộ (dm_bo_vat_tu.dong_san_pham, migration 28): { normKey(bo_vat_tu): dòng }.
+// Chỉ gồm bộ có dòng. Cột chưa tồn tại (chưa chạy migration) -> lỗi -> caller bắt, trả null.
+async function loadBoDongMap(supa: SupabaseClient): Promise<Record<string, string>> {
+  const { data, error } = await supa
+    .schema("shared").from("dm_bo_vat_tu").select("bo_vat_tu, dong_san_pham")
+    .not("dong_san_pham", "is", null);
+  if (error) throw new Error("Đọc dm_bo_vat_tu.dong_san_pham: " + error.message);
+  const out: Record<string, string> = {};
+  for (const r of data || []) {
+    const k = normKey(r.bo_vat_tu);
+    const d = String(r.dong_san_pham || "").trim().replace(/\s+/g, " ");
+    if (k && d && !out[k]) out[k] = d;
+  }
+  return out;
+}
+
 // { normKey(sale_target.san_pham): Σ 3 tháng } theo miền (CHƯA chia 3).
 // sale_target_agg group sẵn theo san_pham THÔ trong DB; JS chuẩn hoá normKey rồi cộng dồn.
 // ALL là phép cộng thuần nên gộp thẳng mọi dòng (cả 2 miền) không cần tách.
@@ -1412,7 +1428,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   async loadOrderScreen(supa, u, [sessionId, mien]) {
     // Phase 1: fetch session-independent data in parallel
     // (san_pham cho %SD nay lay trong usage_agg -> khong con loadSanPhamMap)
-    const [sessionRaw, products0, grants, boDisplay] = await Promise.all([
+    const [sessionRaw, products0, grants, boDisplay, boDong] = await Promise.all([
       sessionId
         ? supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle().then(r => r.data || null)
         : Promise.resolve(null),
@@ -1420,6 +1436,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       getGrants(supa, u),
       // Bộ vật tư chỉ để nhóm hiển thị — lỗi đọc thì màn vẫn chạy (frontend lùi về xem ABC).
       loadBoDisplayMap(supa).catch((e) => { console.warn("[loadBoDisplayMap]", e); return null; }),
+      loadBoDongMap(supa).catch((e) => { console.warn("[loadBoDongMap]", e); return null; }),
     ]);
 
     let session: any = sessionRaw;
@@ -1588,18 +1605,26 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     rows.forEach((r: any) => { r.editable = true; });
 
     // Bộ vật tư theo sản phẩm (key = normKey(phan_loai)), chỉ gồm sản phẩm đang hiển thị.
+    // Dòng sản phẩm theo bộ (key = normKey(bo_vat_tu)), chỉ gồm bộ có trong bo_map.
     let bo_map: Record<string, BoInfo> | null = null;
+    let bo_dong: Record<string, string> | null = null;
     if (boDisplay) {
       bo_map = {};
+      bo_dong = {};
       for (const r of rows) {
         const k = normKey(r.phan_loai);
-        if (k && boDisplay[k] && !bo_map[k]) bo_map[k] = boDisplay[k];
+        if (!k || !boDisplay[k] || bo_map[k]) continue;
+        bo_map[k] = boDisplay[k];
+        for (const b of boDisplay[k].bos) {
+          const bk = normKey(b);
+          if (boDong && boDong[bk]) bo_dong[bk] = boDong[bk];
+        }
       }
     }
 
     return {
       user: { username: u.username, ho_ten: u.ho_ten, role: u.role, mien: u.mien, scope: u.scope || "" },
-      session: sessionOut, rows, bo_map, action: ec.action || null, editFields: ec.editFields || [], readOnly: !ec.action,
+      session: sessionOut, rows, bo_map, bo_dong, action: ec.action || null, editFields: ec.editFields || [], readOnly: !ec.action,
       isCatalogOnly: !session, isAllView: mien === "ALL" && !session,
       stock_asof: (stockAsof || await latestCycledate(supa)).slice(0, 10),
     };

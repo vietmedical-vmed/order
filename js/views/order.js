@@ -9,7 +9,7 @@ import { loadSessions } from '../session.js';
 import { renderView } from '../router.js';
 import { setupOrderTable, lockColumnWidths, applyStickyCols, syncScrollWidths, invalidateTableMetrics, didDrag } from '../table-sticky.js';
 import { exportToExcel } from '../export-excel.js';
-import { normKey, bosOf, useBoView, splitByBo, SHARED_LABEL, OTHER_LABEL } from '../bo-order.js';
+import { normKey, bosOf, useBoView, splitByBo, splitByDong, skipSharedWrap, SHARED_LABEL, SHARED_DONG_LABEL, SHARED_IN_DONG_LABEL, OTHER_LABEL } from '../bo-order.js';
 
 // ============ ĐỊNH NGHĨA CỘT (nguồn duy nhất cho thead + dòng con + dòng tổng phân loại) ============
 // Gộp 1 chỗ để header, ô dữ liệu và khoá sắp xếp (3.7) không bao giờ lệch nhau.
@@ -312,6 +312,7 @@ export async function loadOrderData(pinSessionId) {
     state.rows = Array.isArray(data.rows) ? data.rows : [];
     state.rowIndex = new Map(state.rows.map(r => [r.ma_bravo, r]));
     state.boMap = data.bo_map && typeof data.bo_map === 'object' ? data.bo_map : null;
+    state.boDong = data.bo_dong && typeof data.bo_dong === 'object' ? data.bo_dong : null;
     syncViewButtons();
     state.readOnly = !!data.readOnly;
     state.currentSession = data.session || null;
@@ -913,35 +914,67 @@ function plBlocksHtml(plMap, grp) {
 
 // Chế độ "Theo bộ" — cách chia khối ở js/bo-order.js (dùng chung với Excel). Mỗi sản phẩm
 // hiện đúng 1 lần nên tổng nhóm / ô nhập không bị đếm 2 lần.
-// Mở thẻ nhóm: mặc định mọi khối (Bộ / Dùng chung + từng thành phần / Riêng lẻ) thu gọn -> thấy
-// ngay danh sách bộ, bấm khối nào mở khối đó. Đang tìm kiếm / lọc sản phẩm / lọc bộ thì mở sẵn để thấy kết quả.
+// Cấu trúc: [Dòng ->] Bộ / Dùng chung (-> thành phần) / Riêng lẻ. Nhóm không có bộ nào gán dòng
+// thì bỏ cấp Dòng.
+// Mở thẻ nhóm: mặc định mọi khối thu gọn -> chỉ thấy các khối cấp 1, bấm khối nào mở khối đó.
+// Đang tìm kiếm / lọc sản phẩm / lọc bộ thì mở sẵn để thấy kết quả.
 function boSectionsHtml(plMap, grp) {
-  const { single, shared, other } = splitByBo(plMap.entries());
   const f = state.filters;
-  const fold = !(f.search || (f.pl && f.pl.length) || (f.bo && f.bo.length));
-  const hid = fold ? ' sec-hidden' : '';
-  const colspan = columns().length;
-  const meta = list => `${list.length} sản phẩm · ${list.reduce((s, [, it]) => s + it.length, 0)} SKU`;
-  const blocks = (list, secCls) => list.map(([pl, items]) => plBlockHtml(pl, items, grp, { secCls: secCls + hid })).join('');
+  const ctx = {
+    grp,
+    fold: !(f.search || (f.pl && f.pl.length) || (f.bo && f.bo.length)),
+    colspan: columns().length,
+  };
+  const entries = [...plMap.entries()];
+  const byDong = splitByDong(entries);
+  if (!byDong) return splitHtml(splitByBo(entries), ctx, [], 1, SHARED_LABEL, '');
+
+  let html = '';
+  for (const [dong, sp] of byDong.dongs) {
+    const id = _plId(grp, '\u0001dong|' + dong);
+    html += secRowHtml('dong', id, 'Dòng: ' + dong, secMeta(splitEntries(sp)), '', ctx.colspan, ctx.fold)
+      + splitHtml(sp, ctx, [id], 2, skipSharedWrap(sp) ? '' : SHARED_IN_DONG_LABEL, dong);
+  }
+  return html + splitHtml(byDong.rest, ctx, [], 1, SHARED_DONG_LABEL, '');
+}
+
+const splitEntries = sp => [...sp.single.flatMap(([, l]) => l), ...sp.shared.flatMap(([, l]) => l), ...sp.other];
+const secMeta = list => `${list.length} sản phẩm · ${list.reduce((s, [, it]) => s + it.length, 0)} SKU`;
+
+// HTML các khối của 1 kết quả splitByBo.
+//  anc: id các khối cha (mỗi dòng con mang class sec-child-<id> của MỌI khối cha -> thu khối cha
+//       là ẩn hết bên trong); depth: cấp thụt lề; sharedLabel '' = không bọc khối Dùng chung,
+//       hiện thẳng các thành phần; scope: tên dòng, để id khối không trùng giữa các dòng.
+function splitHtml(sp, ctx, anc, depth, sharedLabel, scope) {
+  const { grp, fold, colspan } = ctx;
+  // Khi mặc định thu gọn: mọi dòng nằm trong ít nhất 1 khối cha đều ẩn.
+  const cls = ids => ids.map(i => `sec-child-${i}`).join(' ') + (fold && ids.length ? ' sec-hidden' : '');
+  const dcls = d => (d > 1 ? ` sec-d${Math.min(d, 3)}` : '');
+  const key = (kind, name) => _plId(grp, `\u0001${kind}|${scope}|${name}`);
+  const blocks = (list, ids) => list.map(([pl, items]) => plBlockHtml(pl, items, grp, { secCls: cls(ids) })).join('');
   let html = '';
 
-  for (const [bo, list] of single) {
-    const id = _plId(grp, '\u0001bo|' + bo);
-    html += secRowHtml('bo', id, 'Bộ: ' + bo, meta(list), '', colspan, fold) + blocks(list, `sec-child-${id}`);
+  for (const [bo, list] of sp.single) {
+    const id = key('bo', bo);
+    html += secRowHtml('bo', id, 'Bộ: ' + bo, secMeta(list), cls(anc) + dcls(depth), colspan, fold) + blocks(list, [...anc, id]);
   }
-  if (shared.length) {
-    const sid = _plId(grp, '\u0001shared');
-    html += secRowHtml('shared', sid, SHARED_LABEL, meta(shared.flatMap(([, l]) => l)), '', colspan, fold);
-    for (const [comp, list] of shared) {
-      // Thành phần cũng thu gọn sẵn: mở khối Dùng chung thấy danh sách thành phần, bấm để xem sản phẩm.
-      const cid = _plId(grp, '\u0001comp|' + comp);
-      html += secRowHtml('comp', cid, comp, meta(list), `sec-child-${sid}${hid}`, colspan, fold)
-        + blocks(list, `sec-child-${sid} sec-child-${cid}`);
+  if (sp.shared.length) {
+    let compAnc = anc, compDepth = depth;
+    if (sharedLabel) {
+      const sid = key('shared', '');
+      html += secRowHtml('shared', sid, sharedLabel, secMeta(sp.shared.flatMap(([, l]) => l)), cls(anc) + dcls(depth), colspan, fold);
+      compAnc = [...anc, sid];
+      compDepth = depth + 1;
+    }
+    for (const [comp, list] of sp.shared) {
+      const cid = key('comp', comp);
+      html += secRowHtml('comp', cid, comp, secMeta(list), cls(compAnc) + dcls(compDepth), colspan, fold)
+        + blocks(list, [...compAnc, cid]);
     }
   }
-  if (other.length) {
-    const oid = _plId(grp, '\u0001other');
-    html += secRowHtml('other', oid, OTHER_LABEL, meta(other), '', colspan, fold) + blocks(other, `sec-child-${oid}`);
+  if (sp.other.length) {
+    const oid = key('other', '');
+    html += secRowHtml('other', oid, OTHER_LABEL, secMeta(sp.other), cls(anc) + dcls(depth), colspan, fold) + blocks(sp.other, [...anc, oid]);
   }
   return html;
 }

@@ -198,9 +198,15 @@ table.dt[style*="table-layout: fixed"] thead th,
 .group-body .dt tbody tr.sec-row.sec-shared:hover td { background: #fbe8c6; }
 .group-body .dt tbody tr.sec-row.sec-other td { background: #eef0f3; color: #4b4f56; font-weight: 700; font-size: 12.5px; }
 .group-body .dt tbody tr.sec-row.sec-other:hover td { background: #e2e5e9; }
-.group-body .dt tbody tr.sec-row.sec-comp td { background: #fffaf0; color: #8a4b08; font-weight: 600; font-size: 12px; padding-left: 28px; }
+.group-body .dt tbody tr.sec-row.sec-comp td { background: #fffaf0; color: #8a4b08; font-weight: 600; font-size: 12px; }
 .group-body .dt tbody tr.sec-row.sec-comp:hover td { background: #fdf3e1; }
-.group-body .dt tbody tr.sec-row.sec-comp .sec-label { left: 28px; }
+.group-body .dt tbody tr.sec-row.sec-dong td { background: #ede9fe; color: #4c1d95; font-weight: 700; font-size: 13px; }
+.group-body .dt tbody tr.sec-row.sec-dong:hover td { background: #ddd6fe; }
+/* Thụt lề theo cấp khối (Dòng -> Bộ / Dùng chung -> Thành phần): padding + vị trí sticky của nhãn */
+.group-body .dt tbody tr.sec-row.sec-d2 td { padding-left: 28px; }
+.group-body .dt tbody tr.sec-row.sec-d2 .sec-label { left: 28px; }
+.group-body .dt tbody tr.sec-row.sec-d3 td { padding-left: 46px; }
+.group-body .dt tbody tr.sec-row.sec-d3 .sec-label { left: 46px; }
 .dt tbody tr.sec-row .chev { transition: transform 0.15s; display: inline-block; vertical-align: -2px; margin-right: 4px; }
 .dt tbody tr.sec-row.collapsed .chev { transform: rotate(-90deg); }
 .dt tbody tr.sec-row .sec-meta { font-weight: 500; font-size: 11px; opacity: 0.75; margin-left: 6px; }

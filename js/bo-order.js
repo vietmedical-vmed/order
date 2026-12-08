@@ -14,7 +14,12 @@ export const bosOf = pl => { const i = boInfoOf(pl); return i ? i.bos : []; };
 // Nhóm theo bộ chỉ khi server có trả bo_map (edge function cũ chưa có -> lùi về A→Z).
 export const useBoView = () => state.viewMode === 'bo' && !!state.boMap;
 
+// Dòng sản phẩm của 1 bộ (dm_bo_vat_tu.dong_san_pham) — '' nếu bộ không thuộc dòng nào.
+export const dongOfBo = b => (state.boDong && state.boDong[normKey(b)]) || '';
+
 export const NO_COMP = 'Chưa phân loại thành phần';
+export const SHARED_DONG_LABEL = 'Dùng chung nhiều dòng';
+export const SHARED_IN_DONG_LABEL = 'Dùng chung trong dòng';
 export const SHARED_LABEL = 'Dùng chung nhiều bộ';
 export const OTHER_LABEL = 'Vật tư riêng lẻ / chưa gán bộ';
 
@@ -53,6 +58,37 @@ export function splitByBo(entries, thanhPhanOf = r => r.thanh_phan) {
   };
 }
 
+// Cấp Dòng (trên cấp Bộ): nhóm SP có ít nhất 1 bộ gán dòng thì chia theo dòng trước.
+//  · mọi bộ của sản phẩm cùng 1 dòng -> vào dòng đó (bên trong chia tiếp bằng splitByBo)
+//  · bộ thuộc >= 2 dòng, hoặc lẫn bộ không có dòng, hoặc chưa gán bộ -> phần còn lại ở cấp
+//    nhóm (splitByBo: bộ không có dòng / "Dùng chung nhiều dòng" / riêng lẻ)
+// Trả null khi nhóm không có bộ nào gán dòng (giữ cách nhóm theo bộ như cũ).
+export function splitByDong(entries, thanhPhanOf = r => r.thanh_phan) {
+  const list = [...entries];
+  if (!state.boDong || !list.some(([pl]) => bosOf(pl).some(dongOfBo))) return null;
+  const byDong = new Map();
+  const rest = [];
+  for (const e of list) {
+    const bos = bosOf(e[0]);
+    const ds = new Set(bos.map(dongOfBo));
+    const d = ds.size === 1 ? [...ds][0] : '';
+    if (bos.length && d) {
+      if (!byDong.has(d)) byDong.set(d, []);
+      byDong.get(d).push(e);
+    } else {
+      rest.push(e);
+    }
+  }
+  return {
+    dongs: [...byDong.entries()].sort((a, b) => viCmp(a[0], b[0])).map(([d, l]) => [d, splitByBo(l, thanhPhanOf)]),
+    rest: splitByBo(rest, thanhPhanOf),
+  };
+}
+
+// Trong 1 dòng chỉ có hàng dùng chung (vd mọi bộ G7 dùng chung hàng): bỏ khối "Dùng chung
+// trong dòng", hiện thẳng các thành phần dưới dòng cho đỡ 1 cấp bấm.
+export const skipSharedWrap = sp => !sp.single.length && !sp.other.length;
+
 // Gom dòng theo nhóm SP (A→Z) -> sản phẩm, giữ thứ tự gốc của SKU trong mỗi sản phẩm.
 function groupRows(rows) {
   const byGrp = new Map();
@@ -68,7 +104,7 @@ function groupRows(rows) {
 }
 
 // Sắp dòng (Excel) đúng thứ tự màn hình đang xem; mỗi dòng kèm `khoi` (tên khối hiển thị).
-//  · Theo bộ: nhóm SP A→Z -> khối bộ -> Dùng chung (theo thành phần) -> Riêng lẻ
+//  · Theo bộ: nhóm SP A→Z -> [Dòng A→Z ->] khối bộ -> Dùng chung (theo thành phần) -> Riêng lẻ
 //  · A→Z    : nhóm SP A→Z -> sản phẩm A→Z
 export function orderRowsForExport(rows, thanhPhanOf = r => r.thanh_phan) {
   const out = [];
@@ -79,10 +115,16 @@ export function orderRowsForExport(rows, thanhPhanOf = r => r.thanh_phan) {
       push(entries.sort((a, b) => viCmp(a[0], b[0])), '');
       continue;
     }
-    const { single, shared, other } = splitByBo(entries, thanhPhanOf);
-    single.forEach(([bo, list]) => push(list, 'Bộ: ' + bo));
-    shared.forEach(([comp, list]) => push(list, SHARED_LABEL + ' – ' + comp));
-    push(other, OTHER_LABEL);
+    // prefix: "Dòng X › " khi nằm trong 1 dòng; sharedLabel: tên khối dùng chung ('' = bỏ khối).
+    const pushSplit = ({ single, shared, other }, prefix, sharedLabel) => {
+      single.forEach(([bo, list]) => push(list, prefix + 'Bộ: ' + bo));
+      shared.forEach(([comp, list]) => push(list, prefix + (sharedLabel ? sharedLabel + ' – ' : '') + comp));
+      push(other, prefix + OTHER_LABEL);
+    };
+    const byDong = splitByDong(entries, thanhPhanOf);
+    if (!byDong) { pushSplit(splitByBo(entries, thanhPhanOf), '', SHARED_LABEL); continue; }
+    byDong.dongs.forEach(([d, sp]) => pushSplit(sp, 'Dòng: ' + d + ' › ', skipSharedWrap(sp) ? '' : SHARED_IN_DONG_LABEL));
+    pushSplit(byDong.rest, '', SHARED_DONG_LABEL);
   }
   return out;
 }

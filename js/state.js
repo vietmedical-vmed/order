@@ -13,6 +13,7 @@ export const state = {
   changes: new Map(),
   filters: { bu: '', grp: [], pl: [], bo: [], csh: '', search: '', onlyWithQty: false },
   boMap: null,       // { normKey(phan_loai): { bos: [tên bộ], ord } } — null = server chưa trả (lùi về A→Z)
+  boDong: null,      // { normKey(bo_vat_tu): dòng sản phẩm } — null/{} = không chia theo dòng
   viewMode: 'bo',    // 'bo' = nhóm theo bộ vật tư, 'abc' = sản phẩm A→Z (nhớ trong localStorage)
   sort: { key: null, dir: 1 },   // 3.7: sắp xếp cột trong từng phân loại (dir 1 tăng, -1 giảm)
 };
