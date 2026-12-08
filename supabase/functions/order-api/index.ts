@@ -1506,12 +1506,13 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     // 5a. Gợi ý tính ở mức SẢN PHẨM (công thức hệ số k), sau đó phân bổ cho từng mã bravo theo %SD.
     //     Gom theo san_pham: Σ tb_th, Σ tong_ton; tb_kh là số của sản phẩm (chung).
     //     tongTonOf(p) = tổng tồn dùng để trừ (mặc định: tổng tồn của mã; filter chủ sở hữu: tồn của CSH đó).
-    const spGoiYFor = (list: any[], tongTonOf: (p: any) => number) => {
+    //     indMap = chỉ số tiêu thụ dùng để tính (mặc định miền đợt; màn PM tính thêm cho miền còn lại).
+    const spGoiYFor = (list: any[], tongTonOf: (p: any) => number, indMap: any = indicatorMap) => {
       const spGy: Record<string, { th: number; ton: number; kh: number; safety: number; sothang: number; grp: string }> = {};
       for (const p of list) {
         const spk = normKey(p.san_pham);
         if (!spk) continue;
-        const ind = indicatorMap[maKey(p.ma_bravo)] || {};
+        const ind = indMap[maKey(p.ma_bravo)] || {};
         const gcfg = cfgForGroup(cfg, p.nhom_san_pham);
         const a = spGy[spk] || (spGy[spk] = { th: 0, ton: 0, kh: 0, safety: 0, sothang: 0, grp: p.nhom_san_pham });
         a.th += num(ind.tb_th);
@@ -1528,6 +1529,10 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       return out;
     };
     const spGoiY = spGoiYFor(products, (p) => num((stockMap[maKey(p.ma_bravo)] || {}).tong_ton));
+    // Gợi ý của miền còn lại (màn PM): cùng công thức, tồn + chỉ số của miền đó.
+    const spGoiYOther = otherStock && otherInd
+      ? spGoiYFor(products, (p) => num((otherStock[maKey(p.ma_bravo)] || {}).tong_ton), otherInd)
+      : null;
 
     // 5b. Filter "Chủ sở hữu ĐKLH": với mỗi CSH, Tồn kho (DA) / Vét thầu (GU) chỉ cộng lô của CSH đó;
     //     Hàng ký gửi / đi đường không có CSH -> giữ nguyên. Gợi ý tính lại ở mức sản phẩm với
@@ -1571,6 +1576,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
           hang_vet_thau: num(os.hang_vet_thau), hang_di_duong: num(os.hang_di_duong), tong_ton: num(os.tong_ton),
           ty_le_sd_pct: num(oi.ty_le_sd_pct), tb_th: num(oi.tb_th),
           tb_kh_3_thang: Math.round(num(oi.tb_kh_3_thang)),
+          goi_y_dat: Math.max(0, Math.round(((spGoiYOther || {})[normKey(p.san_pham)] || 0) * num(oi.ty_le_sd_pct) / 100)),
         };
       }
       return {

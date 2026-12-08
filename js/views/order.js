@@ -206,18 +206,21 @@ const SESSION_COLUMNS = [
 
 function columns() {
   if (!state.currentSession) return BASE_COLUMNS;
-  return (regionMode() ? regionColumns() : BASE_COLUMNS).concat(SESSION_COLUMNS);
+  return regionMode() ? regionColumns() : BASE_COLUMNS.concat(SESSION_COLUMNS);
 }
 
 // ============ MÀN PM DUYỆT: TÁCH CỘT MIỀN BẮC / MIỀN NAM ============
-// Đợt chỉ thuộc 1 miền (ô nhập SL, Gợi ý theo miền đợt). PM xem đợt thì server kèm số của miền
-// còn lại (r.other) để so 2 miền: các cột tồn / tiêu thụ tách 2 cột con Bắc - Nam, cột con của
+// Đợt chỉ thuộc 1 miền (ô nhập SL theo miền đợt). PM xem đợt thì server kèm số của miền còn lại
+// (r.other) để so 2 miền: các cột tồn / tiêu thụ / Gợi ý tách 2 cột con Bắc - Nam, cột con của
 // miền đợt tô nổi bật, miền kia chỉ tham khảo. Mức độ không tách (danh mục chỉ có 1 giá trị).
-// Nhóm "Chỉ số kế hoạch" (FY, Safety stock, Số tháng đặt, Leadtime — số của miền đợt) mặc định
-// ẩn, gom thành 1 nút trên header; bấm để hiện / ẩn (nhớ trong localStorage).
+// Nhóm "Thông tin thêm" (FY, Safety stock, Số tháng đặt, Leadtime — số của miền đợt —, DM, PO,
+// Gợi ý 2 miền) mặc định ẩn, gom thành 1 nút trên header ngay trước SL yêu cầu; bấm để hiện / ẩn
+// (nhớ trong localStorage).
 const SPLIT_KEYS = new Set(['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'ty_le_sd_pct', 'tb_th', 'tb_kh_3_thang', 'moi']);
-const KH_KEYS = new Set(['sl_th_fy24', 'sl_th_fy25', 'sl_th_fy26_ytd', 'safety_stock', 'so_thang_dat', 'leadtime_thang']);
-const KH_GROUP = 'Chỉ số kế hoạch';
+// Thứ tự trong nhóm ẩn; Gợi ý (tách 2 miền) đứng cuối, sát SL yêu cầu để dễ so.
+const HIDE_ORDER = ['sl_th_fy24', 'sl_th_fy25', 'sl_th_fy26_ytd', 'safety_stock', 'so_thang_dat', 'leadtime_thang', 'de_nghi_mua_hang', 'po'];
+const HIDE_KEYS = new Set([...HIDE_ORDER, 'goi_y_dat']);
+const HIDE_GROUP = 'Thông tin thêm';
 const KH_SHOW_KEY = 'order_show_kh';
 const MIENS = ['MB', 'MN'];
 const MIEN_LABEL = { MB: 'Miền Bắc', MN: 'Miền Nam' };
@@ -232,34 +235,46 @@ export function regRow(x, m) {
 // Đánh dấu ô của miền đợt (tô nền nhạt) mà không phải sửa từng hàm cell của cột gốc.
 const markCur = (html, cur) => (cur ? html.replace('<td', '<td data-cur="1"') : html);
 
-const KH_TOGGLE_COL = {
-  key: '__kh', label: '', cls: 'c', width: 70, sort: null, toggle: true,
-  thHtml: `<button type="button" class="kh-toggle" data-kh-toggle aria-expanded="false" title="Hiện ${KH_KEYS.size} cột: SL TH FY24 / FY25 / FY26, Safety stock, Số tháng đặt, Leadtime">Chỉ số KH<br><span class="kh-toggle-sub">${KH_KEYS.size} cột ▸</span></button>`,
-  cell: () => '<td class="kh-gap"></td>',
-  agg: () => '<td class="kh-gap"></td>',
-};
+// 1 cột gốc -> 2 cột con Miền Bắc / Miền Nam (cột của miền đợt có class reg-cur).
+function splitByMien(c, labelHtml) {
+  const sess = state.currentSession.mien;
+  return MIENS.map(m => {
+    const cur = m === sess;
+    return {
+      ...c, key: `${c.key}@${m}`, label: MIEN_LABEL[m], group: c.label, width: 80,
+      thHtml: labelHtml ? labelHtml(m) : undefined,
+      cls: (c.cls || '') + (cur ? ' reg-cur' : ''),
+      title: `${c.label} — ${MIEN_LABEL[m]}${cur ? ' (miền của đợt)' : ' (tham khảo)'}`,
+      cell: (r, ctx) => markCur(c.cell(regRow(r, m), ctx), cur),
+      agg: (a, ctx) => markCur(c.agg(regRow(a, m), ctx), cur),
+    };
+  });
+}
 
 function regionColumns() {
-  const sess = state.currentSession.mien;
-  const kh = BASE_COLUMNS.filter(c => KH_KEYS.has(c.key)).map(c => ({
-    ...c, group: KH_GROUP,
-    groupHtml: `<button type="button" class="kh-toggle on" data-kh-toggle aria-expanded="true" title="Ẩn nhóm cột">${KH_GROUP} · Ẩn</button>`,
+  const all = BASE_COLUMNS.concat(SESSION_COLUMNS);
+  const byKey = k => all.find(c => c.key === k);
+  const hidden = [
+    // DM / PO: ô thường chỉ có "—" nên auto layout ép rất hẹp -> giữ tối thiểu 90px cho dễ đọc.
+    ...HIDE_ORDER.map(byKey).map(c => (c.key === 'de_nghi_mua_hang' || c.key === 'po' ? { ...c, width: undefined, minWidth: 90 } : c)),
+    ...splitByMien(byKey('goi_y_dat'), m => `Gợi ý<br>${MIEN_LABEL[m]}`),
+  ].map(c => ({
+    ...c, group: HIDE_GROUP,
+    groupHtml: `<button type="button" class="kh-toggle on" data-kh-toggle aria-expanded="true" title="Ẩn nhóm cột">${HIDE_GROUP} · Ẩn</button>`,
   }));
+  const names = hidden.map(c => c.key.includes('@') ? `Gợi ý ${c.label}` : c.label).join(', ');
+  const toggleCol = {
+    key: '__kh', label: '', cls: 'c', width: 80, sort: null, toggle: true,
+    thHtml: `<button type="button" class="kh-toggle" data-kh-toggle aria-expanded="false" title="${esc('Hiện ' + hidden.length + ' cột: ' + names)}">${HIDE_GROUP}<br><span class="kh-toggle-sub">${hidden.length} cột ▸</span></button>`,
+    cell: () => '<td class="kh-gap"></td>',
+    agg: () => '<td class="kh-gap"></td>',
+  };
   const out = [];
-  for (const c of BASE_COLUMNS) {
-    if (KH_KEYS.has(c.key)) continue;
-    if (c.key === 'goi_y_dat') out.push(...(state.showKh ? kh : [KH_TOGGLE_COL]));
-    if (!SPLIT_KEYS.has(c.key)) { out.push(c); continue; }
-    for (const m of MIENS) {
-      const cur = m === sess;
-      out.push({
-        ...c, key: `${c.key}@${m}`, label: MIEN_LABEL[m], group: c.label, width: 80,
-        cls: (c.cls || '') + (cur ? ' reg-cur' : ''),
-        title: `${c.label} — ${MIEN_LABEL[m]}${cur ? ' (miền của đợt)' : ' (tham khảo)'}`,
-        cell: (r, ctx) => markCur(c.cell(regRow(r, m), ctx), cur),
-        agg: (a, ctx) => markCur(c.agg(regRow(a, m), ctx), cur),
-      });
-    }
+  for (const c of all) {
+    if (HIDE_KEYS.has(c.key)) continue;
+    if (c.key === 'sl_dat') out.push(...(state.showKh ? hidden : [toggleCol]));
+    if (SPLIT_KEYS.has(c.key)) out.push(...splitByMien(c));
+    else out.push(c);
   }
   return out;
 }
@@ -1157,10 +1172,10 @@ function plBlockHtml(pl, items, grp, opts = {}) {
   if (regionMode()) {
     agg.other = items.reduce((o, r) => {
       const x = r.other || {};
-      for (const k of ['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'tb_th']) o[k] += Number(x[k] || 0);
+      for (const k of ['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'tb_th', 'goi_y_dat']) o[k] += Number(x[k] || 0);
       o.tb_kh_3_thang = Math.max(o.tb_kh_3_thang, Number(x.tb_kh_3_thang || 0));   // mức sản phẩm, không cộng
       return o;
-    }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, tb_th: 0, tb_kh_3_thang: 0 });
+    }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, tb_th: 0, tb_kh_3_thang: 0, goi_y_dat: 0 });
   }
 
   const parentRow = `<tr class="pl-parent ${secCls}" data-pl-toggle="${plId}">${cols.map(c => c.agg(agg, ctx)).join('')}</tr>`;

@@ -107,6 +107,7 @@ function regionExportCols(sessMien) {
       ...split(SPLIT_EXPORT_2),
       ...['MB', 'MN'].map(m => ({ h: `MoI (tháng) - ${MIEN_LABEL[m]}`, wch: 17, v: r => moi(pick(r, m)) })),
     ],
+    goiY: split([['Gợi ý', 'goi_y_dat', 9]]),
   };
 }
 
@@ -168,7 +169,7 @@ async function exportSessionToExcel(session) {
 
 // Bản xuất của màn PM: cùng các cột như bản thường, cột tồn / tiêu thụ tách 2 miền.
 function exportSessionByRegion(XLSX, data, sess, rows) {
-  const { stock, usage } = regionExportCols(sess.mien);
+  const { stock, usage, goiY } = regionExportCols(sess.mien);
   const cols = [
     { h: 'STT', wch: 5, v: (r, i) => i + 1 },
     { h: 'Mã Bravo', wch: 14, v: r => r.ma_bravo }, { h: 'Mã NCC', wch: 14, v: r => r.code_ncc },
@@ -180,7 +181,8 @@ function exportSessionByRegion(XLSX, data, sess, rows) {
     { h: 'SL TH FY26 YTD', wch: 14, v: r => num0(r.sl_th_fy26_ytd) },
     ...usage,
     { h: 'Safety stock', wch: 11, v: r => num0(r.safety_stock) }, { h: 'Số tháng đặt', wch: 11, v: r => num0(r.so_thang_dat) },
-    { h: 'Leadtime (tháng)', wch: 13, v: r => num0(r.leadtime_thang) }, { h: 'Gợi ý', wch: 9, v: r => num0(r.goi_y_dat) },
+    { h: 'Leadtime (tháng)', wch: 13, v: r => num0(r.leadtime_thang) },
+    ...goiY,
     { h: 'SL yêu cầu', wch: 11, v: r => num0(r.sl_yeu_cau) }, { h: 'SL PM duyệt', wch: 12, v: r => num0(r.sl_pm_duyet) },
     { h: 'SL đặt hàng', wch: 12, v: r => num0(r.sl_dat_hang) },
     { h: 'DM', wch: 16, v: r => r.de_nghi_mua_hang || '' }, { h: 'PO', wch: 16, v: r => r.po || '' },
