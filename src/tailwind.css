@@ -14,9 +14,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helv
 .scroll-area::-webkit-scrollbar-track { background: transparent; }
 
 /* Mien toggle */
-.mien-btn, .mmien-btn, .rmien-btn, .view-btn { color: #4b4f56; transition: all 0.15s; }
-.mien-btn:hover, .mmien-btn:hover, .rmien-btn:hover, .view-btn:hover { background: #fff; }
-.mien-btn.active, .mmien-btn.active, .rmien-btn.active, .view-btn.active { background: #fff; color: #0c5dc7; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+.mmien-btn, .rmien-btn, .view-btn { color: #4b4f56; transition: all 0.15s; }
+.mmien-btn:hover, .rmien-btn:hover, .view-btn:hover { background: #fff; }
+.mmien-btn.active, .rmien-btn.active, .view-btn.active { background: #fff; color: #0c5dc7; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
 
 /* Tab con trong màn Cấu hình */
 .cfg-tab { padding: 6px 14px; font-size: 13px; font-weight: 500; color: #4b4f56; border-radius: 4px; background: none; border: none; cursor: pointer; white-space: nowrap; transition: all 0.15s; }
@@ -41,6 +41,15 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helv
 .ctl-select.ctl-active { border-color: #1877f2; color: #0c5dc7; background: #e7f3ff; }
 .ctl-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; font-weight: 500; border: 1px solid #dadde1; border-radius: 6px; background: #fff; color: #3a3b3c; cursor: pointer; transition: all 0.15s; }
 .ctl-btn:hover { background: #f0f2f5; }
+/* Công tắc trượt (role="switch", aria-checked) — vd. "Đang xem toàn bộ / Chỉ mã có số lượng". */
+.switch { display: inline-flex; align-items: center; gap: 8px; padding: 4px 2px; font-size: 13px; font-weight: 500; color: #3a3b3c; background: none; border: 0; cursor: pointer; border-radius: 6px; }
+.switch.hidden { display: none; }
+.switch:focus-visible { outline: 2px solid #cfe4ff; outline-offset: 2px; }
+.switch-track { position: relative; width: 32px; height: 18px; flex-shrink: 0; border-radius: 9999px; background: #ccd0d5; transition: background 0.15s; }
+.switch-thumb { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 9999px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform 0.15s; }
+.switch[aria-checked="true"] .switch-track { background: #1877f2; }
+.switch[aria-checked="true"] .switch-thumb { transform: translateX(14px); }
+.switch[aria-checked="true"] .switch-label { color: #0c5dc7; }
 .ctl-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Nút nhỏ (2 cỡ dưới .ctl-btn) — dùng cho cột Tác vụ trong bảng. */
 .ctl-btn.ctl-btn-xs { padding: 2px 7px; font-size: 11px; gap: 4px; border-radius: 4px; }

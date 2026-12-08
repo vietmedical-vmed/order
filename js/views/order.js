@@ -235,28 +235,25 @@ function bindFilterBarOnce() {
   });
   $('#fSearch').addEventListener('input', debounce(e => { state.filters.search = e.target.value.toLowerCase(); renderOrderBody(); updateOrderStats(); }, 250));
 
-  const role = state.user.role;
-  $$('.mien-btn').forEach(b => {
-    if (role === 'AM') {
-      if (!userMiens().includes(b.dataset.mien)) {
-        b.style.display = 'none';
-        return;
-      }
+  // Dropdown miền: AM chỉ thấy miền mình phụ trách (không có "Tất cả"); vai trò khác mặc định "Tất cả".
+  const selMien = $('#fMien');
+  const isAMRole = state.user.role === 'AM';
+  [...selMien.options].forEach(o => {
+    const ok = o.value === 'ALL' ? !isAMRole : (!isAMRole || userMiens().includes(o.value));
+    if (!ok) o.remove();
+  });
+  selMien.addEventListener('change', async () => {
+    const m = selMien.value;
+    if (m === state.mien) return;
+    if (state.changes.size > 0 && !(await askConfirm({ title: 'Chuyển miền', message: 'Có thay đổi chưa lưu. Chuyển miền sẽ mất. Tiếp tục?', danger: true }))) {
+      selMien.value = state.mien;
+      return;
     }
-    b.addEventListener('click', async () => {
-      const m = b.dataset.mien;
-      if (m === state.mien) return;
-      if (state.changes.size > 0 && !(await askConfirm({ title: 'Chuyển miền', message: 'Có thay đổi chưa lưu. Chuyển miền sẽ mất. Tiếp tục?', danger: true }))) return;
-      state.mien = m;
-      state.changes.clear();
-      state.pinnedSessionId = null;
-      $$('.mien-btn').forEach(x => {
-        x.classList.toggle('active', x === b);
-        x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
-      });
-      await loadSessions();
-      await loadOrderData();
-    });
+    state.mien = m;
+    state.changes.clear();
+    state.pinnedSessionId = null;
+    await loadSessions();
+    await loadOrderData();
   });
 }
 
@@ -280,11 +277,9 @@ function syncViewButtons() {
   });
 }
 
-function syncMienButtons() {
-  $$('.mien-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.mien === state.mien);
-    b.setAttribute('aria-pressed', b.dataset.mien === state.mien ? 'true' : 'false');
-  });
+function syncMienSelect() {
+  const sel = $('#fMien');
+  if (sel) sel.value = state.mien;
 }
 
 export async function initOrderView() {
@@ -294,7 +289,7 @@ export async function initOrderView() {
   bindSortHeaders();
 
   bindFilterBarOnce();
-  syncMienButtons();
+  syncMienSelect();
 
   await loadOrderData();
 }
@@ -644,9 +639,9 @@ function syncOnlyQtyButton() {
   if (!btn) return;
   const active = !!(state.currentSession && state.filters.onlyWithQty);
   btn.classList.toggle('hidden', !state.currentSession);
-  btn.classList.toggle('ctl-active', active);
-  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  btn.textContent = active ? 'Chỉ mã có số lượng' : 'Đang xem toàn bộ';
+  btn.setAttribute('aria-checked', active ? 'true' : 'false');
+  const label = $('#fOnlyQtyLabel');
+  if (label) label.textContent = active ? 'Chỉ mã có số lượng' : 'Đang xem toàn bộ';
 }
 
 function filteredOrderRows() {
@@ -1544,7 +1539,7 @@ function openCreateSessionModal() {
         const created = targetMien === 'MN' ? (r && r.mn) : (r && r.mb);
         state.mien = targetMien;
         state.pinnedSessionId = (created && created.session_id) || null;
-        $$('.mien-btn').forEach(x => x.classList.toggle('active', x.dataset.mien === targetMien));
+        syncMienSelect();
       }
       toast(toastMsg);
       close();

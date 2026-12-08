@@ -114,11 +114,11 @@
       </span>
       <div class="w-px h-5 bg-slate-200 hidden sm:block"></div>
       <span class="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">Lọc</span>
-      <div id="mienSeg" role="group" aria-label="Chọn miền" class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
-        <button data-mien="ALL" data-need="approver" class="mien-btn px-3 py-1 text-[12px] rounded font-medium">Tất cả</button>
-        <button data-mien="MB" class="mien-btn px-3 py-1 text-[12px] rounded font-medium">Miền Bắc</button>
-        <button data-mien="MN" class="mien-btn px-3 py-1 text-[12px] rounded font-medium">Miền Nam</button>
-      </div>
+      <select id="fMien" class="ctl-select" aria-label="Chọn miền">
+        <option value="ALL">Tất cả miền</option>
+        <option value="MB">Miền Bắc</option>
+        <option value="MN">Miền Nam</option>
+      </select>
       <div id="fGrpWrap" class="relative">
         <button type="button" id="fGrpBtn" class="ctl-select cursor-pointer flex items-center justify-between gap-2" style="min-width:170px" aria-haspopup="true" aria-expanded="false" aria-label="Lọc theo nhóm sản phẩm">
           <span id="fGrpLabel" class="truncate">Tất cả nhóm sản phẩm</span>
@@ -141,13 +141,7 @@
         </button>
         <div id="fBoMenu" role="menu" class="hidden absolute left-0 top-full z-30 mt-1 w-80 max-h-72 overflow-auto bg-white border border-slate-200 rounded-md shadow-lg p-1"></div>
       </div>
-      <div id="viewSeg" role="group" aria-label="Cách sắp xếp sản phẩm" class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
-        <button type="button" data-view="bo" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Nhóm sản phẩm theo bộ vật tư; hàng dùng cho nhiều bộ gom vào khối Dùng chung, chia theo thành phần">Theo bộ</button>
-        <button type="button" data-view="abc" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Sắp sản phẩm theo tên A→Z">A→Z</button>
-      </div>
       <select id="fCsh" class="ctl-select hidden" aria-label="Lọc theo chủ sở hữu ĐKLH" title="Chủ sở hữu ĐKLH: chọn 1 chủ sở hữu thì Tồn kho / Vét thầu / Tổng tồn / Gợi ý chỉ tính lô của chủ sở hữu đó"><option value="">Tất cả chủ sở hữu</option></select>
-      <button type="button" id="fOnlyQty" class="ctl-btn hidden ml-1" aria-pressed="false"
-        title="Chỉ hiện mã đã có SL yêu cầu / PM duyệt / đặt hàng. Bấm để xem toàn bộ danh mục.">Chỉ mã có số lượng</button>
       <div class="flex-1"></div>
       <button id="btnNewSession" data-need="creator" class="ctl-btn ctl-btn-primary">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -157,12 +151,25 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Xuất Excel
       </button>
-      <div class="relative w-full sm:w-auto">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">
-          <path d="m21 21-4.34-4.34"/><path d="M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z"/>
-        </svg>
-        <input id="fSearch" placeholder="Tìm mã, code NCC, tên hàng, sản phẩm…" aria-label="Tìm kiếm SKU"
-               class="pl-8 pr-3 py-1.5 text-[13px] border border-slate-200 rounded-md w-full sm:w-64 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"/>
+      <!-- Dòng 2: trái = Đang xem toàn bộ (công tắc) -> Theo bộ / A→Z; phải = Tìm kiếm -->
+      <div class="w-full flex items-center gap-2.5 flex-wrap">
+        <button type="button" id="fOnlyQty" role="switch" class="switch hidden" aria-checked="false"
+          title="Bật: chỉ hiện mã đã có SL yêu cầu / PM duyệt / đặt hàng. Tắt: xem toàn bộ danh mục.">
+          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          <span id="fOnlyQtyLabel" class="switch-label">Đang xem toàn bộ</span>
+        </button>
+        <div id="viewSeg" role="group" aria-label="Cách sắp xếp sản phẩm" class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+          <button type="button" data-view="bo" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Nhóm sản phẩm theo bộ vật tư; hàng dùng cho nhiều bộ gom vào khối Dùng chung, chia theo thành phần">Theo bộ</button>
+          <button type="button" data-view="abc" class="view-btn px-3 py-1 text-[12px] rounded font-medium" title="Sắp sản phẩm theo tên A→Z">A→Z</button>
+        </div>
+        <div class="flex-1"></div>
+        <div class="relative w-full sm:w-auto">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">
+            <path d="m21 21-4.34-4.34"/><path d="M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z"/>
+          </svg>
+          <input id="fSearch" placeholder="Tìm mã, code NCC, tên hàng, sản phẩm…" aria-label="Tìm kiếm SKU"
+                 class="pl-8 pr-3 py-1.5 text-[13px] border border-slate-200 rounded-md w-full sm:w-64 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"/>
+        </div>
       </div>
     </div>
 
