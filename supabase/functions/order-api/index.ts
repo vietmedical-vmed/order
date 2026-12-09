@@ -1709,7 +1709,10 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       return await saveAndAdvance(supa, u, sessionId, filtered, ["sl_duyet", "ghi_chu_duyet"], ["SUBMITTED"], "PM_APPROVED", "PM_CONFIRM");
     if (s.trang_thai === "PM_APPROVED")
       return await saveAndAdvance(supa, u, sessionId, filtered, ["sl_duyet", "ghi_chu_duyet"], ["PM_APPROVED"], null, "PM_UPDATE");
-    throw new Error("Đợt đang ở trạng thái " + s.trang_thai + " — PM không sửa được nữa (Manager đã duyệt)");
+    // Đợt đã duyệt (APPROVED, chưa nhập PO): PM vẫn sửa được SL PM duyệt, giữ nguyên trạng thái.
+    if (s.trang_thai === "APPROVED")
+      return await saveAndAdvance(supa, u, sessionId, filtered, ["sl_duyet", "ghi_chu_duyet"], ["APPROVED"], null, "PM_EDIT_APPROVED");
+    throw new Error("Đợt đang ở trạng thái " + s.trang_thai + " — PM không sửa được nữa");
   },
   async managerApprove(supa, u, [sessionId, items]) {
     if (!canActAs(u, "MANAGER")) throw new Error("Không có quyền phê duyệt (Manager)");
@@ -2182,6 +2185,17 @@ function editContextForSession(u: any, session: any, skipPm = false) {
           hint: "Sửa SL PM duyệt rồi bấm Cập nhật (đợt vẫn chờ Manager duyệt)",
           editField: "sl_duyet", editNoteField: "ghi_chu_duyet", endpoint: "pmConfirm" };
     return { action, editFields: [{ field: "sl_duyet", noteField: "ghi_chu_duyet" }] };
+  }
+
+  // PM: sửa SL PM duyệt ở đợt đã duyệt (APPROVED) — chỉ cập nhật, không đổi trạng thái.
+  // Đợt COMPLETED (Mua hàng đã nhập PO) thì khóa — chỉ Admin sửa được.
+  if (u.role === "PM" && st === "APPROVED") {
+    return {
+      action: { code: "PM_EDIT_APPROVED", label: "Cập nhật SL PM duyệt", changesOnly: true, prefill: false,
+        hint: "Sửa SL PM duyệt rồi bấm Cập nhật (đợt vẫn giữ trạng thái Đã duyệt)",
+        editField: "sl_duyet", editNoteField: "ghi_chu_duyet", endpoint: "pmConfirm" },
+      editFields: [{ field: "sl_duyet", noteField: "ghi_chu_duyet" }],
+    };
   }
 
   // CTTM skip PM: Manager sửa SL duyệt ở SUBMITTED rồi phê duyệt gộp.
