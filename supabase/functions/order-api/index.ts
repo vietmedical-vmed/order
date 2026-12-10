@@ -1719,9 +1719,25 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       return await saveAndAdvance(supa, u, sessionId, filtered, ["sl_duyet", "ghi_chu_duyet"], ["SUBMITTED"], "PM_APPROVED", "PM_CONFIRM");
     if (s.trang_thai === "PM_APPROVED")
       return await saveAndAdvance(supa, u, sessionId, filtered, ["sl_duyet", "ghi_chu_duyet"], ["PM_APPROVED"], null, "PM_UPDATE");
-    // Đợt đã duyệt (APPROVED, chưa nhập PO): PM vẫn sửa được SL PM duyệt, giữ nguyên trạng thái.
-    if (s.trang_thai === "APPROVED")
-      return await saveAndAdvance(supa, u, sessionId, filtered, ["sl_duyet", "ghi_chu_duyet"], ["APPROVED"], null, "PM_EDIT_APPROVED");
+    // Đợt đã duyệt (APPROVED, chưa hoàn thành): PM vẫn sửa được SL PM duyệt.
+    // Sửa SỐ LƯỢNG -> đợt quay về PM_APPROVED, Manager phải phê duyệt lại; SL đặt hàng của các
+    // dòng bị sửa được xoá để Manager thấy lại giá trị điền sẵn = SL PM duyệt mới.
+    // Chỉ sửa ghi chú -> giữ nguyên APPROVED.
+    if (s.trang_thai === "APPROVED") {
+      const { data: cur } = await supa.schema("app_order").from("order_items")
+        .select("ma_bravo, sl_duyet").eq("session_id", sessionId);
+      const oldQty: Record<string, number> = {};
+      (cur || []).forEach((r: any) => { oldQty[r.ma_bravo] = num(r.sl_duyet); });
+      let qtyChanged = false;
+      const work = (filtered || []).map((it: any) => {
+        if (it.sl_duyet === undefined || num(it.sl_duyet) === (oldQty[it.ma_bravo] || 0)) return it;
+        qtyChanged = true;
+        return { ...it, sl_dat_hang: null };
+      });
+      if (!qtyChanged)
+        return await saveAndAdvance(supa, u, sessionId, work, ["sl_duyet", "ghi_chu_duyet"], ["APPROVED"], null, "PM_EDIT_APPROVED");
+      return await saveAndAdvance(supa, u, sessionId, work, ["sl_duyet", "ghi_chu_duyet", "sl_dat_hang"], ["APPROVED"], "PM_APPROVED", "PM_EDIT_APPROVED");
+    }
     throw new Error("Đợt đang ở trạng thái " + s.trang_thai + " — PM không sửa được nữa");
   },
   async managerApprove(supa, u, [sessionId, items]) {
@@ -2197,12 +2213,13 @@ function editContextForSession(u: any, session: any, skipPm = false) {
     return { action, editFields: [{ field: "sl_duyet", noteField: "ghi_chu_duyet" }] };
   }
 
-  // PM: sửa SL PM duyệt ở đợt đã duyệt (APPROVED) — chỉ cập nhật, không đổi trạng thái.
+  // PM: sửa SL PM duyệt ở đợt đã duyệt (APPROVED) — sửa số thì đợt quay về PM_APPROVED (xem pmConfirm).
   // Đợt COMPLETED (Mua hàng đã nhập PO) thì khóa — chỉ Admin sửa được.
   if (u.role === "PM" && st === "APPROVED") {
     return {
-      action: { code: "PM_EDIT_APPROVED", label: "Cập nhật SL PM duyệt", changesOnly: true, prefill: false,
-        hint: "Sửa SL PM duyệt rồi bấm Cập nhật (đợt vẫn giữ trạng thái Đã duyệt)",
+      action: { code: "PM_EDIT_APPROVED", label: "Cập nhật & gửi Manager duyệt lại", changesOnly: true, prefill: false,
+        hint: "Sửa SL PM duyệt rồi bấm Cập nhật — đợt sẽ quay về chờ Manager phê duyệt lại",
+        confirm: "Đợt đã được Manager duyệt. Sửa SL PM duyệt sẽ chuyển đợt về trạng thái chờ Manager phê duyệt lại, SL đặt hàng của các dòng bị sửa sẽ được đặt lại theo SL PM duyệt mới. Tiếp tục?",
         editField: "sl_duyet", editNoteField: "ghi_chu_duyet", endpoint: "pmConfirm" },
       editFields: [{ field: "sl_duyet", noteField: "ghi_chu_duyet" }],
     };

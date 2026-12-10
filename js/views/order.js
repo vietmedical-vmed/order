@@ -1518,6 +1518,8 @@ async function placeOrder() {
     });
   }
   if (!items.length) return;
+  // Bước có hệ quả cần báo trước (vd PM sửa đợt đã duyệt -> đợt quay về chờ Manager duyệt lại).
+  if (action.confirm && !(await askConfirm({ title: action.label, message: action.confirm, okLabel: 'Tiếp tục' }))) return;
   const keepId = state.currentSession && state.currentSession.session_id;
   $('#btnPlace').disabled = true;
   $('#btnPlaceLabel').textContent = 'Đang lưu…';
