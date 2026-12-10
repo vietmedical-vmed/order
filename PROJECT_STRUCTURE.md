@@ -74,6 +74,8 @@ order/
 │   ├── 17_master_data_fix_and_fk.sql  # Sửa dữ liệu lệch + khoá nốt (+ ROLLBACK)
 │   ├── 18_stock_csh_agg.sql        # RPC stock_csh_agg (tồn theo chủ sở hữu ĐKLH)
 │   ├── 19_session_csh_dklh.sql     # order_sessions.csh_dklh (+ ROLLBACK)
+│   ├── 20_sv_drop_unused_columns.sql   # app_order.sv: bỏ cột không dùng + dọn 'NaN' (+ ROLLBACK)
+│   ├── 21_sv_restore_builtin_order.sql # Khôi phục sv.builtin_order sau sự cố 2026-10-28 (3 bước)
 │   ├── 22_tb_th_window_by_muc_do_sd.sql  # TB tháng TH: 6 tháng cho "Hay sử dụng" (+ ROLLBACK)
 │   ├── 23_logistics_snapshot_date.sql    # logistics_input theo snapshot_date (+ ROLLBACK)
 │   ├── 24_logistics_replace_snapshot_rpc.sql  # RPC ghi 1 snapshot logistics (+ ROLLBACK)
