@@ -359,38 +359,48 @@ async function isSkipPmSession(supa: SupabaseClient, session: any): Promise<bool
 }
 
 // Tên đợt theo mẫu cố định (server tự đặt, bỏ qua tên client gửi lên):
-//   T{tháng}/{năm} · {MÃ BU} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}
+//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}
 // Tháng/năm theo giờ Việt Nam. >3 nhóm -> 2 nhóm đầu + "+N". n = số "Đợt n" lớn nhất
-// trong các đợt đã có cùng phần đầu + 1 (cặp MB/MN cùng tên chỉ tính 1 lần).
+// trong các đợt đã có cùng phần đầu (của mọi miền được tạo cùng lúc) + 1, nên cặp MB/MN
+// tạo cùng lúc dùng chung số n. Trả về { [miền]: tên }.
 // Giữ đồng bộ với suggestSessionName() ở js/views/order.js (bản xem trước trên form).
-async function buildSessionName(supa: SupabaseClient, sessionBu: string, grp: string, csh: string): Promise<string> {
+async function buildSessionNames(supa: SupabaseClient, miens: string[], sessionBu: string, grp: string, csh: string): Promise<Record<string, string>> {
   const vn = new Date(Date.now() + 7 * 3600 * 1000);
-  const parts = [`T${vn.getUTCMonth() + 1}/${vn.getUTCFullYear()}`];
-  if (sessionBu) parts.push(sessionBu.toUpperCase());
+  const head = `T${vn.getUTCMonth() + 1}/${vn.getUTCFullYear()}`;
   const groups = grp ? grp.split(";").map((g) => g.trim()).filter(Boolean) : [];
-  parts.push(!groups.length ? "Tất cả nhóm"
+  const grpLabel = !groups.length ? "Tất cả nhóm"
     : groups.length <= 3 ? groups.join(", ")
-    : `${groups.slice(0, 2).join(", ")} +${groups.length - 2}`);
-  if (csh) parts.push(`CSH ${csh}`);
-  const base = parts.join(" · ");
-  const prefix = base + " · Đợt ";
-  const likeEsc = prefix.replace(/[\\%_]/g, (c) => "\\" + c);
-  const { data, error } = await supa.schema("app_order").from("order_sessions")
-    .select("ten_dot").ilike("ten_dot", likeEsc + "%");
-  if (error) throw new Error("Đặt tên đợt: " + error.message);
+    : `${groups.slice(0, 2).join(", ")} +${groups.length - 2}`;
+  const prefixOf = (mien: string) => {
+    const parts = [head];
+    if (sessionBu) parts.push(sessionBu.toUpperCase());
+    parts.push(String(mien || "").toUpperCase());
+    parts.push(grpLabel);
+    if (csh) parts.push(`CSH ${csh}`);
+    return parts.join(" · ") + " · Đợt ";
+  };
   let max = 0;
-  const pLow = prefix.toLowerCase();
-  for (const r of data || []) {
-    const name = String(r.ten_dot || "").trim().toLowerCase();
-    if (!name.startsWith(pLow)) continue;
-    const n = parseInt(name.slice(pLow.length), 10);
-    if (n > max) max = n;
+  for (const mien of miens) {
+    const prefix = prefixOf(mien);
+    const likeEsc = prefix.replace(/[\\%_]/g, (c) => "\\" + c);
+    const { data, error } = await supa.schema("app_order").from("order_sessions")
+      .select("ten_dot").ilike("ten_dot", likeEsc + "%");
+    if (error) throw new Error("Đặt tên đợt: " + error.message);
+    const pLow = prefix.toLowerCase();
+    for (const r of data || []) {
+      const name = String(r.ten_dot || "").trim().toLowerCase();
+      if (!name.startsWith(pLow)) continue;
+      const n = parseInt(name.slice(pLow.length), 10);
+      if (n > max) max = n;
+    }
   }
-  return `${prefix}${max + 1}`;
+  const out: Record<string, string> = {};
+  for (const mien of miens) out[mien] = `${prefixOf(mien)}${max + 1}`;
+  return out;
 }
 
-// Tạo 1 dòng order_sessions. presetName = tên đã đặt sẵn (createSessionBoth dùng chung cho 2 miền);
-// null -> tự đặt theo mẫu (buildSessionName).
+// Tạo 1 dòng order_sessions. presetName = tên đã đặt sẵn (createSessionBoth đặt cho cả 2 miền);
+// null -> tự đặt theo mẫu (buildSessionNames).
 async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhomSanPham: any, bu: any, cshDklh: any, presetName: string | null) {
   if (u.role === "ADMIN" || u.role === "PM") { /* ok */ }
   else if (u.role === "AM") { if (!amCovers(u, mien)) throw new Error("AM chỉ tạo được đợt cho miền " + amMiens(u).join(", ")); }
@@ -424,7 +434,7 @@ async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhom
     if (!(await cshOwnerOptions(supa, mien)).includes(csh)) throw new Error("Chủ sở hữu ĐKLH không hợp lệ: " + csh);
     row.csh_dklh = csh;
   }
-  const name = presetName || await buildSessionName(supa, sessionBu, grp || "", row.csh_dklh || "");
+  const name = presetName || (await buildSessionNames(supa, [mien], sessionBu, grp || "", row.csh_dklh || ""))[mien];
   row.ten_dot = name;
   const { data, error } = await supa.schema("app_order").from("order_sessions").insert(row).select().single();
   if (error) throw new Error(error.message);
@@ -1661,16 +1671,16 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
   async createSessionBoth(supa, u, [_clientName, _ngayDong, nhomSanPham, bu, cshDklh]) {
     if (u.role !== "ADMIN" && u.role !== "MANAGER" && u.role !== "PM") throw new Error("Chỉ Admin/Manager/PM được tạo đợt cho cả 2 miền");
-    // 2 miền dùng chung 1 tên. CSH vào tên khi ít nhất 1 miền bắt buộc CSH.
+    // 2 miền: tên chỉ khác phần miền, chung số "Đợt n". CSH vào tên khi ít nhất 1 miền bắt buộc CSH.
     const dict = await loadBuDict(supa);
     let sessionBu = toBuCode(dict, bu || u.bu);
     if (sessionBu === "all") sessionBu = "";
     const grp = normalizeGroups(nhomSanPham);
     const needCsh = (await sessionNeedsCsh(supa, "MN", grp, sessionBu)) || (await sessionNeedsCsh(supa, "MB", grp, sessionBu));
-    const name = await buildSessionName(supa, sessionBu, grp, needCsh ? String(cshDklh || "").trim() : "");
+    const names = await buildSessionNames(supa, ["MN", "MB"], sessionBu, grp, needCsh ? String(cshDklh || "").trim() : "");
     // Tạo MN trước: MN có thể bị từ chối vì thiếu CSH -> không để lại đợt MB lẻ.
-    const mn = await createSessionRow(supa, u, "MN", nhomSanPham, bu, cshDklh, name);
-    const mb = await createSessionRow(supa, u, "MB", nhomSanPham, bu, cshDklh, name);
+    const mn = await createSessionRow(supa, u, "MN", nhomSanPham, bu, cshDklh, names.MN);
+    const mb = await createSessionRow(supa, u, "MB", nhomSanPham, bu, cshDklh, names.MB);
     return { mb, mn };
   },
 

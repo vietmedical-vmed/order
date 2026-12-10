@@ -1642,28 +1642,37 @@ async function populateSessionCshOptions() {
 
 // Tên đợt theo mẫu cố định — SERVER tự đặt khi tạo (buildSessionName trong order-api),
 // form chỉ hiển thị bản xem trước, không sửa được:
-//   T{tháng}/{năm} · {MÃ BU} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}
-// n = số thứ tự kế tiếp trong các đợt đã có cùng phần đầu. Client chỉ thấy các đợt mình
-// được xem nên n trên form có thể lệch; tên thật lấy theo server.
+//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}
+// AM tạo cho miền của mình; vai trò khác tạo cả 2 miền -> xem trước ghi "MB/MN" (server đặt
+// 2 tên riêng, chung số n). n = số thứ tự kế tiếp trong các đợt đã có cùng phần đầu. Client chỉ
+// thấy các đợt mình được xem nên n trên form có thể lệch; tên thật lấy theo server.
 function suggestSessionName() {
   const now = new Date();
-  const parts = [`T${now.getMonth() + 1}/${now.getFullYear()}`];
+  const head = `T${now.getMonth() + 1}/${now.getFullYear()}`;
   const bu = ($('#modalSessBU') || {}).value || '';
-  if (bu) parts.push(bu.toUpperCase());
+  const miens = state.user.role === 'AM' ? [String(state.mien || '').toUpperCase()] : ['MB', 'MN'];
   const nhom = $$('#modalSessNhomList .msn-opt').filter(x => x.checked).map(x => x.value.trim());
-  parts.push(!nhom.length ? 'Tất cả nhóm' : nhom.length <= 3 ? nhom.join(', ') : `${nhom.slice(0, 2).join(', ')} +${nhom.length - 2}`);
+  const grpLabel = !nhom.length ? 'Tất cả nhóm' : nhom.length <= 3 ? nhom.join(', ') : `${nhom.slice(0, 2).join(', ')} +${nhom.length - 2}`;
   const csh = sessionCshNeeded() ? (($('#modalSessCsh') || {}).value || '') : '';
-  if (csh) parts.push(`CSH ${csh}`);
-  const base = parts.join(' · ');
-  const prefix = (base + ' · Đợt ').toLowerCase();
+  const baseOf = (mienLabel) => {
+    const parts = [head];
+    if (bu) parts.push(bu.toUpperCase());
+    parts.push(mienLabel);
+    parts.push(grpLabel);
+    if (csh) parts.push(`CSH ${csh}`);
+    return parts.join(' · ');
+  };
   let max = 0;
-  (state.sessions || []).forEach(s => {
-    const name = String(s.ten_dot || '').trim().toLowerCase();
-    if (!name.startsWith(prefix)) return;
-    const n = parseInt(name.slice(prefix.length), 10);
-    if (n > max) max = n;
+  miens.forEach(m => {
+    const prefix = (baseOf(m) + ' · Đợt ').toLowerCase();
+    (state.sessions || []).forEach(s => {
+      const name = String(s.ten_dot || '').trim().toLowerCase();
+      if (!name.startsWith(prefix)) return;
+      const n = parseInt(name.slice(prefix.length), 10);
+      if (n > max) max = n;
+    });
   });
-  return `${base} · Đợt ${max + 1}`;
+  return `${baseOf(miens.join('/'))} · Đợt ${max + 1}`;
 }
 
 function refreshSuggestedName() {

@@ -185,9 +185,9 @@ DRAFT ──────────► SUBMITTED ◄─────────
 1. Người dùng bấm "Tạo đợt mới", chọn miền (1 miền hoặc cả 2 miền), BU (mặc định `users.bu`), một hoặc nhiều nhóm sản phẩm (hoặc "Tất cả nhóm"). Danh sách nhóm lọc theo BU đã chọn.
 2. Nếu miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô tồn; không có lựa chọn "Không có thông tin".
 3. Server tự đặt tên đợt (form chỉ hiện bản xem trước):
-   `T{tháng}/{năm} · {MÃ BU} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}`
-   - Tháng/năm theo giờ Việt Nam. Hơn 3 nhóm: 2 nhóm đầu + `+N`.
-   - `n` = số đợt lớn nhất cùng phần đầu + 1. Cặp đợt MB/MN tạo cùng lúc dùng chung 1 tên.
+   `T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}`
+   - Tháng/năm theo giờ Việt Nam. Hơn 3 nhóm: 2 nhóm đầu + `+N`. Miền ghi mã `MB` / `MN`.
+   - `n` = số đợt lớn nhất cùng phần đầu + 1. Cặp đợt MB/MN tạo cùng lúc chỉ khác phần miền, dùng chung số `n`.
 4. AM / Admin tạo: đợt ở `DRAFT`. PM tạo: đợt vào thẳng `SUBMITTED` (`ngay_yeu_cau` = lúc tạo), nhóm phải nằm trong scope của PM.
 5. Tạo cả 2 miền: tạo đợt MN trước (có thể bị từ chối vì thiếu CSH), rồi MB.
 
