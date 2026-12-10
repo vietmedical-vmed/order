@@ -45,7 +45,7 @@ Supabase Postgres
 ## Triển khai lần đầu
 
 ### 1. Database
-Supabase → SQL Editor → chạy lần lượt các file `sql/` theo số thứ tự (`01` → `27`).
+Supabase → SQL Editor → chạy lần lượt các file `sql/` theo số thứ tự (`01` → `28`).
 - File dùng `IF NOT EXISTS`, không đè bảng dùng chung đã có.
 - File `*_ROLLBACK.sql` chỉ chạy khi cần quay lại bước tương ứng.
 - Sau các migration chỉ số (22, 25): chạy `select public.refresh_usage_indicators();` hoặc bấm
@@ -60,6 +60,11 @@ supabase secrets set SMTP_HOST=... SMTP_PORT=465 SMTP_USER=... SMTP_PASS=... SMT
 supabase secrets set CRON_SECRET="<chuỗi random>"
 ```
 - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL` do Supabase tự cấp.
+- `SERVICE_KEY`: secret key mới (`sb_secret_…`). Cả 3 function ưu tiên secret này, chưa đặt thì dùng
+  `SUPABASE_SERVICE_ROLE_KEY` (legacy, chuẩn bị tắt):
+  ```bash
+  supabase secrets set SERVICE_KEY="sb_secret_..."
+  ```
 - `ZIMBRA_URL` (tuỳ chọn): có thì `notify-sender` gửi qua Zimbra SOAP (HTTPS 443) thay SMTP,
   đăng nhập bằng `SMTP_USER` / `SMTP_PASS`.
 - Supabase Edge chặn outbound cổng 25 và 587: SMTP chỉ dùng 465 (hoặc 2525).
@@ -80,7 +85,8 @@ kèm header `x-cron-secret: <CRON_SECRET>`. Email người nhận lấy từ `sh
 (Admin sửa ở Cấu hình hệ thống → Email thông báo).
 
 ### 5. Frontend
-- `js/config.js`: `apiBase` + `anonKey` (có thể ghi đè bằng `window.ORDER_CONFIG`).
+- `js/config.js`: `apiBase` + `anonKey` = publishable key (`sb_publishable_…`, không dùng anon JWT
+  legacy nữa). Có thể ghi đè bằng `window.ORDER_CONFIG`.
 - GitHub Pages serve tĩnh trực tiếp từ nhánh `master`, không có bước build CI.
 - Đổi class Tailwind trong `index.html` hoặc `js/**` thì chạy:
   ```bash
@@ -100,7 +106,7 @@ Thêm `--create --role admin --ho-va-ten "..."` để tạo user mới. Cần í
 
 | Dữ liệu | Cách nạp | Bảng |
 |---|---|---|
-| Danh mục dùng chung | `scripts/migrate_catalog.py --dir ./danh_muc` | `shared.dm_*` |
+| Danh mục dùng chung | `scripts/migrate_catalog.py --dir ./danh_muc` (sheet "Danh mục Bộ vật tư" có cột "Dòng sản phẩm" thì nạp luôn `dong_san_pham`; file cũ không có cột thì giữ giá trị trong DB) | `shared.dm_*` |
 | Dữ liệu cũ từ Google Sheets | `scripts/migrate_order.py --source ./export_cu.xlsx` (một lần) | `app_order.*` |
 | Tồn kho theo lô | `scripts/refresh_stock.py --stock ./chi_tiet.xlsx [--usage ./sdvt.xlsx] [--cycledate YYYY-MM-DD]` | `app_order.stock` |
 | SL thực hiện CH&CS | `merge_sv.py` (ngoài repo, `Script/import supabase`): gộp file Bravo "BC theo dõi vật tư", upsert khoá `(sv_key, item_code, builtin_order)` | `app_order.sv` |

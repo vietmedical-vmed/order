@@ -1,13 +1,28 @@
 # PRD — Ứng dụng "Đặt hàng"
 
-- Phiên bản tài liệu: 2.0
-- Ngày cập nhật: 2026-11-20 (đồng bộ với code tới commit `10cee5b`)
+- Phiên bản tài liệu: 2.1
+- Ngày cập nhật: 2026-12-10 (đồng bộ với code tới commit `d5ae8d9`)
 - Chủ sở hữu sản phẩm: Vietmedical — Bộ phận Cung ứng / Kinh doanh
 - Repo: `order/` (Supabase + GitHub Pages, dùng chung danh mục `shared.*` với các web app khác)
 
 ---
 
-## 0. Có gì mới so với bản 1.0 (2026-09-16)
+## 0. Lịch sử thay đổi
+
+### 0.1 Bản 2.1 (2026-11-20 → 2026-12-10)
+
+| Mảng | Thay đổi chính |
+|---|---|
+| Luồng duyệt | PM sửa được SL PM duyệt ở đợt `APPROVED`. Nếu SL đổi, đợt quay về `PM_APPROVED` và Manager phải duyệt lại. Manager sửa SL đặt hàng ở đợt `APPROVED` thì hệ thống gửi email số mới (`MANAGER_UPDATE`). |
+| Tên đợt | Thêm mã miền sau BU: `T{tháng}/{năm} · BU · MIỀN · …`. |
+| Màn Chi tiết đặt hàng | Chế độ xem "Theo bộ / A→Z": nhóm theo Dòng sản phẩm → Bộ vật tư → "Dùng chung" (chia theo thành phần). Filter "Bộ vật tư". Thanh lọc 2 hàng: BU, Miền dạng dropdown, "Xem toàn bộ / Chỉ mã có số lượng". |
+| Màn PM duyệt | PM xem đợt thấy cả 2 miền: tồn kho, chỉ số, Gợi ý tách cột Miền Bắc / Miền Nam. Nhóm cột "Thông tin thêm" (FY, Safety stock, Số tháng đặt, Leadtime, DM, PO, Gợi ý) ẩn mặc định. |
+| Xuất Excel | Thứ tự dòng khớp màn hình (theo bộ); thêm cột "Khối" và "Bộ vật tư"; PM xuất cột tách 2 miền. |
+| Danh mục | Cột mới `shared.dm_bo_vat_tu.dong_san_pham` (sql/28), nạp từ cột "Dòng sản phẩm" của file danh mục. |
+| Email | Email "Đã duyệt" có dòng nhắc in đậm "Sale Support tạo Đề nghị mua hàng (DM)". `notify-sender` gửi kèm bản HTML khi nội dung có `**…**`. |
+| Bảo mật | Frontend dùng publishable key (`sb_publishable_…`) thay anon JWT. Edge Function ưu tiên secret `SERVICE_KEY` (`sb_secret_…`), chưa có thì dùng `SUPABASE_SERVICE_ROLE_KEY`. |
+
+### 0.2 Bản 2.0 (so với 1.0 ngày 2026-09-16)
 
 | Mảng | Thay đổi chính |
 |---|---|
@@ -109,7 +124,7 @@ Trước đây quy trình đặt hàng chạy trên Google Sheets + Apps Script:
 | Persona | Vai trò | Nhu cầu chính |
 |---|---|---|
 | **AM (Area Manager)** | Đề xuất SL đặt cho miền mình phụ trách (1 hoặc nhiều miền) | Tạo đợt, nhập `sl_dat`, sửa tới khi PM duyệt, hủy khi cần |
-| **PM (Product Manager)** | Duyệt SL theo nhóm sản phẩm | Chỉ thấy/sửa SKU trong `scope`, nhập `sl_duyet`, từ chối đợt về AM, tự tạo đợt |
+| **PM (Product Manager)** | Duyệt SL theo nhóm sản phẩm | Chỉ thấy/sửa SKU trong `scope`, nhập `sl_duyet`, so tồn / chỉ số 2 miền, từ chối đợt về AM, tự tạo đợt, sửa SL ở đợt đã duyệt (gửi Manager duyệt lại) |
 | **MANAGER** | Phê duyệt cuối | Nhập `sl_dat_hang`, phê duyệt hoặc từ chối; BU CTTM duyệt gộp thay PM; sửa SL đặt hàng ở đợt đã duyệt; sửa PO |
 | **PURCHASING** | Mua hàng | Theo dõi đợt từ `SUBMITTED`; nhập PO + đề nghị mua hàng (DM); hoàn thành đợt |
 | **ADMIN** | Quản trị hệ thống | Cấu hình công thức, email, chỉ số; ghi đè số liệu; backtest; xem nhật ký |
@@ -124,7 +139,7 @@ Role gốc trong `shared.users.role` được map sang mã nội bộ (`ROLE_MAP
 | Tạo đợt 1 miền | ✅ miền mình | ✅ nhóm trong scope, vào thẳng `SUBMITTED` | ❌ | ✅ | ❌ |
 | Tạo đợt cả 2 miền | ❌ | ✅ | ❌ (xem R9) | ✅ | ❌ |
 | Nhập `sl_dat` | ✅ `DRAFT` / `SUBMITTED` | ❌ | ❌ | ✅ ghi đè | ❌ |
-| PM duyệt (`sl_duyet`) | ❌ | ✅ `SUBMITTED`; sửa tiếp ở `PM_APPROVED` | ✅ chỉ BU CTTM ở `SUBMITTED` | ✅ | ❌ |
+| PM duyệt (`sl_duyet`) | ❌ | ✅ `SUBMITTED`; sửa tiếp ở `PM_APPROVED` và `APPROVED` | ✅ chỉ BU CTTM ở `SUBMITTED` | ✅ | ❌ |
 | Manager phê duyệt (`sl_dat_hang`) | ❌ | ❌ | ✅ `PM_APPROVED`; sửa tiếp ở `APPROVED` | ✅ | ❌ |
 | Từ chối (trả `DRAFT`) | ❌ | ✅ khi `SUBMITTED` | ✅ khi `PM_APPROVED` (CTTM: cả `SUBMITTED`) | ✅ | ❌ |
 | Hủy đợt | ✅ `DRAFT` / `SUBMITTED` miền mình | ❌ | ❌ | ✅ | ❌ |
@@ -167,6 +182,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
   │                   │ Manager phê duyệt
   │                   ▼    ▼
   │                 APPROVED  (Manager vẫn sửa được SL đặt hàng)
+  │                   │   └── PM đổi SL PM duyệt ──► PM_APPROVED (Manager duyệt lại)
   │                   │ Mua hàng nhập ≥ 1 PO, bấm "Hoàn thành đợt"
   │                   ▼
   │                 COMPLETED (Hoàn thành)
@@ -201,6 +217,11 @@ DRAFT ──────────► SUBMITTED ◄─────────
 1. PM mở đợt `SUBMITTED`, chỉ thấy SKU trong scope.
 2. Nhập `sl_duyet`, `ghi_chu_duyet`. "Xác nhận" (`pmConfirm`): `SUBMITTED → PM_APPROVED`, ghi `ngay_pm_duyet`, gửi email `PM_APPROVE`.
 3. Khi `PM_APPROVED` và Manager chưa duyệt: PM vẫn sửa được (`PM_UPDATE`).
+3a. Khi `APPROVED` (chưa có PO): PM vẫn sửa được ("Cập nhật & gửi Manager duyệt lại", audit `PM_EDIT_APPROVED`, có hộp xác nhận).
+   - Nếu có SL thay đổi: đợt về `PM_APPROVED`, ghi lại `ngay_pm_duyet`, xoá `sl_dat_hang` của các dòng đã đổi (màn Manager điền sẵn từ SL PM mới), gửi email `PM_APPROVE` cho Manager.
+   - Nếu chỉ sửa ghi chú: đợt giữ `APPROVED`.
+   - Đợt `COMPLETED` khoá với PM.
+3b. **Màn PM xem 2 miền**: đợt thuộc 1 miền, nhưng PM cần biết tồn và chỉ số miền kia để quyết định mua mới hay điều chuyển. Khi PM mở đợt MB/MN, server trả thêm dữ liệu miền kia (`other`, `other_mien`), cùng ngày chốt tồn với đợt, không khoá theo CSH. Màn hình tách các cột Tồn kho (DA), Ký gửi, Vét thầu (GU), Đi đường, Tổng tồn, %SD, TB tháng TH, TB tháng KH, MoI, Gợi ý thành 2 cột con "Miền Bắc" / "Miền Nam"; cột của miền đợt được tô nổi.
 4. "Phê duyệt nhanh" ở màn Quản lý (`approveSession`): chép `sl_duyet ← sl_dat` và chuyển bước.
 5. "Từ chối" (bắt buộc lý do): đợt về `DRAFT` cho AM sửa, gửi email `REJECT`.
 6. Cho phép xác nhận khi SL = 0 nếu có ghi chú.
@@ -208,7 +229,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
 **F4. Manager phê duyệt**
 1. Đợt `PM_APPROVED`: Manager nhập `sl_dat_hang` (mặc định chép từ `sl_duyet`). "Phê duyệt" (`managerApprove`): `→ APPROVED`, ghi `ngay_manager_duyet`, gửi email `MANAGER_APPROVE`. Hoặc "Từ chối" (bắt buộc lý do).
 2. **BU CTTM** (mọi nhóm SP của đợt thuộc BU `cttm`): không có PM. Manager mở đợt `SUBMITTED`, sửa `sl_duyet`, bấm "Phê duyệt" (`managerApproveCttm`): lưu `sl_duyet`, chép sang `sl_dat_hang`, đẩy thẳng `APPROVED`.
-3. Đợt `APPROVED`: Manager vẫn sửa `sl_dat_hang` ("Cập nhật SL đặt hàng", audit `MANAGER_EDIT_APPROVED`), trạng thái giữ nguyên. Đợt `COMPLETED` khoá với Manager (chỉ Admin ghi đè).
+3. Đợt `APPROVED`: Manager vẫn sửa `sl_dat_hang` ("Cập nhật SL đặt hàng", audit `MANAGER_EDIT_APPROVED`), trạng thái giữ nguyên. Nếu có SL thay đổi, hệ thống gửi email `MANAGER_UPDATE` liệt kê từng mã "mã tên: cũ -> mới" (tối đa 50 mã, còn lại xem file Excel) và nhắc cập nhật DM / PO. Chỉ sửa ghi chú thì không gửi. Đợt `COMPLETED` khoá với Manager (chỉ Admin ghi đè).
 
 **F5. Mua hàng nhập PO → Hoàn thành đợt**
 1. Mua hàng mở đợt `APPROVED`, xuất Excel nếu cần, tạo DM + PO bên Bravo.
@@ -239,6 +260,9 @@ DRAFT ──────────► SUBMITTED ◄─────────
 ### 5.3 Luồng phụ
 
 - **Xuất Excel đợt** (`exportOrderData`): mọi role, mọi trạng thái. Tên file `<tên đợt>_<trạng thái>.xlsx`. Có 3 cột ghi chú (AM / PM / Manager); không có ĐVT / Đơn giá / Thành tiền.
+  - Thứ tự dòng theo chế độ xem đang chọn ("Theo bộ" hoặc A→Z), khớp màn hình (`js/bo-order.js` dùng chung).
+  - Khi có dữ liệu bộ: thêm cột "Khối" (khối chứa dòng trên màn, có tiền tố "Dòng: … ›") và "Bộ vật tư" (mọi bộ chứa sản phẩm).
+  - PM xuất từ đợt: cột tồn / chỉ số / Gợi ý tách "- Miền Bắc" / "- Miền Nam", tên file thêm `_2-mien`.
 - **Xuất Excel danh sách đợt** (màn Quản lý): 1 dòng / đợt theo bộ lọc hiện tại, tiêu đề cột khớp bảng, có Số PO, PO, DM, người/ngày hoàn thành, ngày đặt hàng.
 - **Deep-link**: `?session=<id>&mien=<MB|MN>` mở thẳng đợt (dùng trong email).
 - **Nhật ký** (`loadAuditLog`): lọc theo user / action / đợt, tối đa 200 dòng.
@@ -264,11 +288,11 @@ Gọi qua `POST /functions/v1/order-api`, body `{ action, token, args:[...] }`. 
 | `backtestGoiY` | Kiểm chứng gợi ý tại 1–12 mốc `YYYY-MM` | ADMIN |
 | `listCatalog` / `saveCatalog` | Danh mục đặt hàng | ADMIN / MANAGER / PM (scope) |
 | `listSessions` | Danh sách đợt + stats + ngày đặt hàng + họ tên người tạo | Mọi role (theo phạm vi) |
-| `loadOrderScreen` | Nạp màn Chi tiết đặt hàng (rows, session, editContext) | Mọi role |
+| `loadOrderScreen` | Nạp màn Chi tiết đặt hàng: rows (kèm `thanh_phan`), session, editContext, `bo_map` (sản phẩm → bộ), `bo_dong` (bộ → dòng); PM mở đợt nhận thêm `other` / `other_mien` (tồn, chỉ số, Gợi ý miền kia) | Mọi role |
 | `createSession` / `createSessionBoth` | Tạo đợt 1 miền / cả 2 miền | Xem 4.2 |
 | `amConfirm` | Lưu `sl_dat`; `DRAFT→SUBMITTED` hoặc giữ `SUBMITTED` | AM / ADMIN |
-| `pmConfirm` | Lưu `sl_duyet`; `SUBMITTED→PM_APPROVED` hoặc giữ `PM_APPROVED` | PM / ADMIN |
-| `managerApprove` | Lưu `sl_dat_hang`; `PM_APPROVED→APPROVED` hoặc giữ `APPROVED` | MANAGER / ADMIN |
+| `pmConfirm` | Lưu `sl_duyet`; `SUBMITTED→PM_APPROVED`, giữ `PM_APPROVED`, hoặc `APPROVED→PM_APPROVED` khi SL đổi | PM / ADMIN |
+| `managerApprove` | Lưu `sl_dat_hang`; `PM_APPROVED→APPROVED` hoặc giữ `APPROVED` (gửi `MANAGER_UPDATE` khi SL đổi) | MANAGER / ADMIN |
 | `managerApproveCttm` | Duyệt gộp CTTM `SUBMITTED→APPROVED` | MANAGER / ADMIN |
 | `approveSession` | Phê duyệt nhanh (chép cột bước trước) | PM / MANAGER / ADMIN |
 | `rejectSession` | Từ chối, về `DRAFT`, bắt buộc lý do | PM / MANAGER / ADMIN |
@@ -296,12 +320,22 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 
 **M2. Chi tiết đặt hàng**
 - Banner đợt: tên, miền, BU, nhóm, pill CSH (nếu có), nút Tạo đặt hàng và Xuất Excel cùng hàng.
-- Bộ lọc: nhóm sản phẩm chọn nhiều, lọc tầng xuống sản phẩm và chủ sở hữu; tìm kiếm; filter "Chủ sở hữu ĐKLH" (chỉ hiện khi dữ liệu có CSH).
+- Thanh lọc hàng 1: BU ("Tất cả BU"; lấy từ dữ liệu đang tải) → Miền (dropdown; AM chỉ thấy miền mình, không có "Tất cả") → nhóm sản phẩm (chọn nhiều) → sản phẩm → Bộ vật tư (chọn nhiều) → Chủ sở hữu ĐKLH (chỉ hiện khi dữ liệu có CSH). Các lựa chọn lọc tầng theo BU và nhóm.
+- Thanh lọc hàng 2: tag "Tồn kho đến <ngày>" → "Theo bộ / A→Z" → "Xem toàn bộ / Chỉ mã có số lượng" (chỉ khi đang mở đợt); ô tìm kiếm bên phải (tìm cả theo tên bộ).
+- **Chế độ "Theo bộ"** (mặc định, nhớ trong `localStorage`; ẩn nếu server không trả `bo_map`). Trong mỗi nhóm SP:
+  - Dòng sản phẩm (`dm_bo_vat_tu.dong_san_pham`, tiêu đề màu tím) → Bộ → sản phẩm. Sản phẩm thuộc 1 bộ nằm trong khối "Bộ: <tên>", theo thứ tự khai báo trong mapping.
+  - Sản phẩm thuộc ≥ 2 bộ: khối "Dùng chung nhiều bộ" (hoặc "Dùng chung trong dòng" / "Dùng chung nhiều dòng"), chia tiếp theo thành phần (`phan_loai_2`: Ổ cối, Chỏm, Lót…). Tag "N bộ" hiện danh sách bộ khi rê chuột.
+  - Sản phẩm chưa gán bộ: khối "Vật tư riêng lẻ / chưa gán bộ" ở cuối.
+  - Mỗi sản phẩm chỉ xuất hiện 1 lần, nên tổng và ô nhập không bị lặp.
+  - Mọi khối mặc định gập; tự mở khi đang tìm kiếm hoặc lọc. Khối con giữ trạng thái gập khi khối cha đóng rồi mở lại.
+  - Nhóm SP chưa có bộ nào gán dòng thì không có cấp Dòng.
 - Stat cards 1 dòng, cập nhật theo bộ lọc. Ngày tồn kho hiển thị dạng tag.
 - Thẻ nhóm SP (mặc định gập): SKU, Tổng tồn, SL yêu cầu, SL PM duyệt, SL đặt hàng.
 - Bảng SKU × chỉ số, cột trái đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên; Safety stock hiện "X tháng".
 - Tooltip công thức cho Tổng tồn, %SD, TB tháng TH, TB tháng KH, Gợi ý.
 - Ô nhập theo bước (AM: `sl_dat`; PM: `sl_duyet`; Manager: `sl_dat_hang`; CTTM Manager: `sl_duyet`; Admin: cả 3).
+- Cột số căn giữa dưới tiêu đề; cột Mã / Tên không bị co; header nổi luôn khớp độ rộng cột.
+- Màn PM khi mở đợt: header 2 tầng với cột con Miền Bắc / Miền Nam (xem F3 bước 3b). Nhóm cột "Thông tin thêm" (SL TH FY24 / FY25 / FY26, Safety stock, Số tháng đặt, Leadtime, DM, PO, Gợi ý MB, Gợi ý MN) đặt ngay trước SL yêu cầu, ẩn mặc định, bấm nút trên header để mở; lựa chọn nhớ trong `localStorage`.
 
 **M3. Quản lý đặt hàng (danh sách đợt)**
 - Lọc theo miền / BU / nhóm SP / trạng thái.
@@ -350,6 +384,7 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 | `SUBMIT` | Đợt vào `SUBMITTED` | AM, PM, MANAGER |
 | `PM_APPROVE` | Đợt vào `PM_APPROVED` | MANAGER, AM, PM |
 | `MANAGER_APPROVE` | Đợt vào `APPROVED` | PURCHASING, AM, PM, MANAGER, ADMIN |
+| `MANAGER_UPDATE` | Manager đổi SL đặt hàng ở đợt `APPROVED` | PURCHASING, AM, PM, MANAGER, ADMIN |
 | `REJECT` | Từ chối | AM, PM |
 | `CANCEL` | Hủy đợt | PM, MANAGER, AM |
 | `PURCHASE` | Hoàn thành đợt | AM, PM, MANAGER |
@@ -357,6 +392,9 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 Lọc thêm: AM chỉ nhận đợt do mình tạo; PM và PURCHASING chỉ nhận khi scope giao với nhóm của đợt (đợt "tất cả nhóm" thì nhận hết); MANAGER / ADMIN nhận hết. User `active = false` bị bỏ (cột `active` NULL vẫn được nhận). Một user có thể có nhiều email.
 
 **Nội dung**: tiêu đề `[Đặt hàng] <sự kiện>: <tên đợt> (<miền>)`; thân gồm đợt, miền, nhóm SP, người tạo, người thao tác, lý do từ chối, DM/PO, link mở app (deep-link, cần secret `APP_URL`) và link tải Excel (public URL Storage).
+- Email `MANAGER_APPROVE` có thêm dòng in đậm "Sale Support tạo Đề nghị mua hàng (DM) để tiếp tục đặt hàng".
+- Email `MANAGER_UPDATE` liệt kê mã có SL đổi ("cũ -> mới") và nhắc cập nhật DM / PO.
+- Nội dung có dấu `**…**` thì `notify-sender` gửi `multipart/alternative`: bản text (bỏ dấu `**`) + bản HTML (in đậm, link bấm được). Nội dung không có dấu này vẫn gửi text thuần.
 
 ---
 
@@ -394,6 +432,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 - `dm_mien` — khoá `MB / MT / MN`, nhãn "Miền Bắc / Miền Trung / Miền Nam".
 - `users` — app đọc `username, ho_va_ten, password_hash, password_hash_v2, salt, role, mien, bu, scope, nhom_san_pham, email, active`.
 - `dm_vat_tu` — khoá `ma_bravo`; thuộc tính `ten_vat_tu, ma_ncc, bu, bu_code, nhom_san_pham, san_pham, phan_loai_1, phan_loai_2, don_gia_thau_moi, …`; cột đặt hàng `dat_hang, muc_do_sd, safety_stock`. Danh mục app = `dm_vat_tu WHERE dat_hang = true`. BU của SKU suy ra từ nhóm SP qua `dm_nhom_san_pham`.
+- `dm_bo_vat_tu (bu, nhom_san_pham, bo_vat_tu, dong_san_pham)` + `dm_bo_vat_tu_mapping` — bộ vật tư và sản phẩm trong bộ (thứ tự khai báo). `dong_san_pham` (sql/28) gom các bộ cùng dòng (vd Háng G7, Gối Persona); NULL = không thuộc dòng nào. Dùng cho TB KH theo bộ và chế độ xem "Theo bộ".
 - `notifications (app, event, to_emails, subject, body, channel, status, retries, …)`.
 - FK / CHECK (sql/16–17) khoá BU, nhóm SP, miền ở các bảng dùng chung; `'all'` và `''` đi qua cột sinh `*_ref`.
 
@@ -441,7 +480,9 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 
 **B1. Chuyển trạng thái** chỉ theo sơ đồ 5.1. `saveAndAdvance` kiểm tra trạng thái nguồn và trả lỗi có nghĩa.
 
-**B2. Sửa theo bước**: AM sửa `sl_dat` ở `DRAFT` / `SUBMITTED`; PM sửa `sl_duyet` ở `SUBMITTED` / `PM_APPROVED`; Manager sửa `sl_dat_hang` ở `PM_APPROVED` / `APPROVED`. Sửa mà không chuyển bước thì chỉ ghi ô đã chỉnh.
+**B2. Sửa theo bước**: AM sửa `sl_dat` ở `DRAFT` / `SUBMITTED`; PM sửa `sl_duyet` ở `SUBMITTED` / `PM_APPROVED` / `APPROVED`; Manager sửa `sl_dat_hang` ở `PM_APPROVED` / `APPROVED`. Sửa mà không chuyển bước thì chỉ ghi ô đã chỉnh. Đợt `COMPLETED` chỉ Admin sửa.
+
+**B2a. PM sửa đợt đã duyệt**: SL PM duyệt đổi ở đợt `APPROVED` thì đợt về `PM_APPROVED` (Manager duyệt lại), `sl_dat_hang` của dòng đổi bị xoá. Chỉ đổi ghi chú thì giữ `APPROVED`.
 
 **B3. Xoá dòng `order_items`** chỉ khi đợt `DRAFT`, cột `sl_dat`, SL = 0 và không có ghi chú.
 
@@ -485,7 +526,7 @@ goi_y_dat     = round(goi_y_sp × ty_le_sd_pct / 100)
 
 **B16. Chuẩn hoá**: BU lưu `bu_code`; miền lưu `MB / MT / MN` (helper vẫn chấp nhận "Miền Bắc / Miền Nam" ở dữ liệu nguồn cũ).
 
-**B17. Audit actions**: `CREATE_SESSION, AM_CONFIRM, AM_UPDATE, PM_CONFIRM, PM_UPDATE, PM_APPROVE, PM_CONFIRM_CTTM, MANAGER_APPROVE, MANAGER_EDIT_APPROVED, REJECT, CANCEL_SESSION, PO_ADD, PO_UPDATE, PO_DELETE, PURCHASE, ADMIN_SAVE, APPROVE, CONFIG_CATALOG, SAVE_CONFIG, SAVE_USER_EMAILS, REFRESH_INDICATORS, EXPORT, LOGIN, LOGIN_FAILED, LOGOUT, CHANGE_PASSWORD`.
+**B17. Audit actions**: `CREATE_SESSION, AM_CONFIRM, AM_UPDATE, PM_CONFIRM, PM_UPDATE, PM_APPROVE, PM_CONFIRM_CTTM, PM_EDIT_APPROVED, MANAGER_APPROVE, MANAGER_EDIT_APPROVED, REJECT, CANCEL_SESSION, PO_ADD, PO_UPDATE, PO_DELETE, PURCHASE, ADMIN_SAVE, APPROVE, CONFIG_CATALOG, SAVE_CONFIG, SAVE_USER_EMAILS, REFRESH_INDICATORS, EXPORT, LOGIN, LOGIN_FAILED, LOGOUT, CHANGE_PASSWORD`.
 
 **B18. RLS**: bật toàn bộ, deny anon; chỉ Edge Function (service_role) đọc/ghi.
 
@@ -515,7 +556,7 @@ goi_y_dat     = round(goi_y_sp × ty_le_sd_pct / 100)
 
 ### 9.3 Bảo trì
 - Tài liệu: `README.md` (kiến trúc + triển khai), `PROJECT_STRUCTURE.md` (thư mục), `OPTIMIZATION_PLAN.md`, `PRD.md` (tài liệu này).
-- Migration SQL đánh số tăng dần (`01` → `27`), file rủi ro có `_ROLLBACK.sql` đi kèm.
+- Migration SQL đánh số tăng dần (`01` → `28`), file rủi ro có `_ROLLBACK.sql` đi kèm.
 - Frontend tách module theo màn: `js/views/order.js, manage.js, catalog.js, report.js, backtest.js, config.js, audit.js`.
 
 ### 9.4 Truy vết
@@ -570,10 +611,11 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 
 ### 10.3 Secrets
 
-- `order-api` / `order-login`: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TOKEN_SECRET`, `APP_URL` (deep-link email), `SUPABASE_DB_URL` (kết nối Postgres trực tiếp cho RPC nặng; Supabase tự cấp).
+- Cả 3 function: `SERVICE_KEY` (secret key mới `sb_secret_…`, ưu tiên); chưa đặt thì dùng `SUPABASE_SERVICE_ROLE_KEY` (legacy, sẽ tắt).
+- `order-api` / `order-login`: `SUPABASE_URL`, `TOKEN_SECRET`, `APP_URL` (deep-link email), `SUPABASE_DB_URL` (kết nối Postgres trực tiếp cho RPC nặng; Supabase tự cấp).
 - `notify-sender`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `CRON_SECRET`, `ZIMBRA_URL` (tuỳ chọn).
 - `config.toml`: `verify_jwt = false` (dùng token HMAC nội bộ).
-- Frontend chỉ giữ `SUPABASE_URL` + `anonKey`.
+- Frontend chỉ giữ `SUPABASE_URL` + publishable key (`sb_publishable_…`, đặt ở `anonKey` trong `js/config.js`).
 
 ### 10.4 Deploy
 

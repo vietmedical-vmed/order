@@ -20,7 +20,7 @@ order/
 │
 ├── js/                             # JS frontend (ES modules, không cần bundler)
 │   ├── app.js                      # Điểm vào: boot, đăng nhập, nav theo quyền, deep-link ?session&mien
-│   ├── config.js                   # URL + anon key Supabase, khoá localStorage
+│   ├── config.js                   # URL + publishable key Supabase, khoá localStorage
 │   ├── api.js                      # rpc() gọi order-api + timeout, xử lý mất phiên (401)
 │   ├── state.js                    # State dùng chung + hàm kiểm tra quyền theo role
 │   ├── auth.js                     # Decode token, cảnh báo sắp hết hạn
@@ -31,8 +31,12 @@ order/
 │   ├── toast.js                    # Toast xếp chồng (tối đa 3)
 │   ├── table-sticky.js             # Đông cứng cột + header nổi của bảng đặt hàng
 │   ├── export-excel.js             # Nạp lười SheetJS + xuất .xlsx bảng thông tin / đợt
+│   │                               #   (cột Khối / Bộ vật tư; PM: cột tách 2 miền)
+│   ├── bo-order.js                 # Chia khối Dòng → Bộ → Dùng chung (theo thành phần) → Riêng lẻ;
+│   │                               #   dùng chung cho màn đặt hàng và thứ tự dòng Excel
 │   └── views/
-│       ├── order.js                # Chi tiết đặt hàng: tạo đợt, bảng SKU, lọc nhóm/SP/CSH, nhập SL
+│       ├── order.js                # Chi tiết đặt hàng: tạo đợt, bảng SKU theo bộ / A→Z,
+│       │                           #   lọc BU/miền/nhóm/SP/bộ/CSH, nhập SL, màn PM 2 miền
 │       ├── manage.js               # Quản lý đặt hàng: danh sách đợt theo tháng, duyệt/từ chối/hủy,
 │       │                           #   nhập PO, xuất Excel danh sách
 │       ├── catalog.js              # Danh mục đặt hàng: lọc BU + nhóm, dat_hang/muc_do_sd/safety_stock
@@ -76,6 +80,7 @@ order/
 │   ├── 25_tb_th_source_by_bu.sql   # SL TH BU khác CH&CS lấy từ hoá đơn (+ ROLLBACK)
 │   ├── 26_backtest_goi_y.sql       # RPC backtest_goi_y cho tab Kiểm chứng gợi ý
 │   ├── 27_session_po.sql           # order_session_po — nhiều PO / đợt (+ ROLLBACK)
+│   ├── 28_bo_vat_tu_dong_san_pham.sql  # dm_bo_vat_tu.dong_san_pham + seed gợi ý (+ ROLLBACK)
 │   └── schema.sql                  # Schema tham chiếu (bản cũ)
 │
 ├── scripts/                        # Tiện ích migrate & vận hành (Python)
