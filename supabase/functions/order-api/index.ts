@@ -1744,8 +1744,17 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (!canActAs(u, "MANAGER")) throw new Error("Không có quyền phê duyệt (Manager)");
     const { data: s } = await supa.schema("app_order").from("order_sessions").select("trang_thai").eq("session_id", sessionId).maybeSingle();
     if (!s) throw new Error("Không tìm thấy đợt");
+    // Đợt đã duyệt: Manager sửa SL đặt hàng KHÔNG cần duyệt lại (giữ APPROVED), nhưng nếu SỐ
+    // LƯỢNG đổi thì gửi mail lại (Sale Support / Mua hàng / AM / PM) kèm danh sách mã thay đổi.
     if (s.trang_thai === "APPROVED") {
-      return await saveAndAdvance(supa, u, sessionId, items, ["sl_dat_hang", "ghi_chu_dat_hang"], "APPROVED", null, "MANAGER_EDIT_APPROVED");
+      const { data: before } = await supa.schema("app_order").from("order_items")
+        .select("ma_bravo, sl_dat_hang").eq("session_id", sessionId);
+      const oldQty: Record<string, number> = {};
+      (before || []).forEach((r: any) => { oldQty[r.ma_bravo] = num(r.sl_dat_hang); });
+      const res = await saveAndAdvance(supa, u, sessionId, items, ["sl_dat_hang", "ghi_chu_dat_hang"], "APPROVED", null, "MANAGER_EDIT_APPROVED");
+      try { await notifyQtyUpdate(supa, u, sessionId, oldQty); }
+      catch (e) { console.error("notifyQtyUpdate:", e); }
+      return res;
     }
     return await saveAndAdvance(supa, u, sessionId, items, ["sl_dat_hang", "ghi_chu_dat_hang"], "PM_APPROVED", "APPROVED", "MANAGER_APPROVE");
   },
@@ -2239,7 +2248,7 @@ function editContextForSession(u: any, session: any, skipPm = false) {
   if (u.role === "MANAGER" && st === "APPROVED") {
     return {
       action: { code: "MANAGER_EDIT_APPROVED", label: "Cập nhật SL đặt hàng", changesOnly: true, prefill: false,
-        hint: "Sửa SL đặt hàng rồi bấm Cập nhật (đợt vẫn giữ trạng thái Đã duyệt)",
+        hint: "Sửa SL đặt hàng rồi bấm Cập nhật (đợt giữ trạng thái Đã duyệt, gửi mail số liệu mới cho Sale Support / Mua hàng)",
         editField: "sl_dat_hang", editNoteField: "ghi_chu_dat_hang", endpoint: "managerApprove" },
       editFields: [{ field: "sl_dat_hang", noteField: "ghi_chu_dat_hang" }],
     };
@@ -2392,7 +2401,7 @@ async function generateExportLink(supa: SupabaseClient, session: any, event: str
   if (upErr) throw new Error(upErr.message);
   // Tên file khi tải = "<tên đợt>_<status>.xlsx" (status suy từ sự kiện). Bỏ dấu + ký tự cấm.
   const statusByEvent: Record<string, string> = {
-    SUBMIT: "SUBMITTED", PM_APPROVE: "PM_APPROVED", MANAGER_APPROVE: "APPROVED",
+    SUBMIT: "SUBMITTED", PM_APPROVE: "PM_APPROVED", MANAGER_APPROVE: "APPROVED", MANAGER_UPDATE: "APPROVED",
     REJECT: "DRAFT", CANCEL: "CANCELED", PURCHASE: "COMPLETED",
   };
   const st = statusByEvent[event] || session.trang_thai || "";
@@ -2408,6 +2417,7 @@ const EVENT_ROLES: Record<string, string[]> = {
   SUBMIT:          ["AM", "PM", "MANAGER"],                 // AM gửi duyệt
   PM_APPROVE:      ["MANAGER", "AM", "PM"],                 // PM duyệt
   MANAGER_APPROVE: ["PURCHASING", "AM", "PM", "MANAGER", "ADMIN"],   // Manager duyệt (đợt được duyệt)
+  MANAGER_UPDATE:  ["PURCHASING", "AM", "PM", "MANAGER", "ADMIN"],   // Manager sửa SL đặt hàng ở đợt đã duyệt
   REJECT:          ["AM", "PM"],                            // Từ chối -> AM, PM
   CANCEL:          ["PM", "MANAGER", "AM"],                 // AM hủy
   PURCHASE:        ["AM", "PM", "MANAGER"],                 // Mua hàng nhập PO -> đợt hoàn thành
@@ -2417,6 +2427,7 @@ const EVENT_TITLE: Record<string, string> = {
   SUBMIT:          "AM gửi duyệt — chờ PM duyệt",
   PM_APPROVE:      "PM đã duyệt — chờ Manager duyệt",
   MANAGER_APPROVE: "Manager đã duyệt — chờ Mua hàng nhập PO",
+  MANAGER_UPDATE:  "Manager cập nhật SL đặt hàng — dùng số liệu mới",
   REJECT:          "Đợt bị từ chối — trả về AM chỉnh sửa",
   CANCEL:          "Đợt đã bị hủy",
   PURCHASE:        "Mua hàng đã nhập PO — đợt hoàn thành",
@@ -2429,7 +2440,7 @@ const EVENT_TITLE: Record<string, string> = {
 //   MANAGER/PURCHASING -> nhận hết. Email lấy từ shared.users.email.
 async function notifyEvent(
   supa: SupabaseClient, session: any, event: string,
-  meta: { actor?: string; reason?: string; dm?: string; po?: string } = {},
+  meta: { actor?: string; reason?: string; dm?: string; po?: string; changes?: string[] } = {},
 ) {
   const roles = EVENT_ROLES[event];
   if (!roles || !session) return;
@@ -2485,12 +2496,44 @@ async function notifyEvent(
     appLink ? "Mở app: " + appLink : "",
     excelLink ? "Tải Excel: " + excelLink : "",
   ].filter((x) => x !== "").join("\n")
+    + (meta.changes && meta.changes.length
+      ? "\n\n" + meta.changes.join("\n") : "")
     // Đợt đã duyệt: nhắc Sale Support bước tiếp theo (cách 1 dòng, in đậm — notify-sender đổi **...** thành <b>).
-    + (event === "MANAGER_APPROVE" ? "\n\n**Sale Support tạo Đề nghị mua hàng (DM) để tiếp tục đặt hàng**" : "");
+    + (event === "MANAGER_APPROVE" ? "\n\n**Sale Support tạo Đề nghị mua hàng (DM) để tiếp tục đặt hàng**" : "")
+    + (event === "MANAGER_UPDATE" ? "\n\n**Sale Support / Mua hàng cập nhật DM, PO theo số liệu mới**" : "");
 
   await supa.schema("shared").from("notifications").insert({
     app: "order", event, to_emails: to, subject, body, channel: "email",
   });
+}
+
+// Manager sửa SL đặt hàng ở đợt đã duyệt: so DB sau khi lưu với số cũ, có mã đổi thì gửi mail
+// MANAGER_UPDATE (cùng người nhận như MANAGER_APPROVE) kèm danh sách "mã: cũ -> mới".
+// Mail chỉ dùng ASCII cho ký hiệu (->, ...) vì webmail caotoc24 hiển thị kém ký tự đặc biệt.
+async function notifyQtyUpdate(supa: SupabaseClient, u: any, sessionId: string, oldQty: Record<string, number>) {
+  const [{ data: session }, { data: after }] = await Promise.all([
+    supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle(),
+    supa.schema("app_order").from("order_items").select("ma_bravo, sl_dat_hang").eq("session_id", sessionId),
+  ]);
+  if (!session) return;
+  const changed = (after || [])
+    .map((r: any) => ({ ma: r.ma_bravo, from: oldQty[r.ma_bravo] || 0, to: num(r.sl_dat_hang) }))
+    .filter((c) => c.from !== c.to);
+  if (!changed.length) return;
+  const names: Record<string, string> = {};
+  const mas = changed.map((c) => c.ma);
+  for (let i = 0; i < mas.length; i += 500) {
+    const { data } = await supa.schema("shared").from("dm_vat_tu")
+      .select("ma_bravo, ten_vat_tu").in("ma_bravo", mas.slice(i, i + 500));
+    (data || []).forEach((v: any) => { names[v.ma_bravo] = v.ten_vat_tu || ""; });
+  }
+  const MAX_LINES = 50;
+  const fmtN = (n: number) => n.toLocaleString("vi-VN");
+  const lines = changed.slice(0, MAX_LINES)
+    .map((c) => `- ${c.ma}${names[c.ma] ? " " + names[c.ma] : ""}: ${fmtN(c.from)} -> ${fmtN(c.to)}`);
+  if (changed.length > MAX_LINES) lines.push(`... và ${changed.length - MAX_LINES} mã khác (xem file Excel)`);
+  lines.unshift(`SL đặt hàng thay đổi (${changed.length} mã):`);
+  await notifyEvent(supa, session, "MANAGER_UPDATE", { actor: u.username, changes: lines });
 }
 
 // Chuyển trạng thái đích -> mã sự kiện (chỉ các bước có người cần nhận).
