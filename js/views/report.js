@@ -24,6 +24,30 @@ let _collapsed = new Set();
 let _selectedGroups = new Set();
 let _groupList = [];
 let _rptBULoaded = false;
+let _buList = [];
+
+// Màu theo BU: nhóm SP cùng BU cùng màu. Tránh xanh dương / hổ phách (đã dùng cho Miền Bắc / Miền Nam).
+const BU_PALETTE = [
+  { bar: '#14b8a6', bg: '#ccfbf1', fg: '#115e59' }, // xanh ngọc
+  { bar: '#8b5cf6', bg: '#ede9fe', fg: '#5b21b6' }, // tím
+  { bar: '#ec4899', bg: '#fce7f3', fg: '#9d174d' }, // hồng
+  { bar: '#22c55e', bg: '#dcfce7', fg: '#166534' }, // xanh lá
+  { bar: '#06b6d4', bg: '#cffafe', fg: '#155e75' }, // xanh lơ
+];
+const BU_NONE = { bar: '#8a8d91', bg: '#e4e6eb', fg: '#4b4f56' };
+const BU_FIXED = { chcs: 0, cttm: 1, thnk: 2 };
+function buIndex(label) {
+  const i = _buList.findIndex(b => (b.ten_bu || b.bu) === label || b.bu_code === label);
+  if (i < 0) return -1;
+  const code = _buList[i].bu_code || _buList[i].bu;
+  return code in BU_FIXED ? BU_FIXED[code] : i;
+}
+const buColor = label => { const i = buIndex(label); return i < 0 ? BU_NONE : BU_PALETTE[i % BU_PALETTE.length]; };
+const buPill = label => {
+  if (!label) return '';
+  const c = buColor(label);
+  return `<span class="pill" style="background:${c.bg};color:${c.fg}">${esc(label)}</span>`;
+};
 let _view = { groups: [], tot: [] };
 let _loadSeq = 0;
 
@@ -66,6 +90,7 @@ async function loadRptBUFilter() {
   try {
     const list = await rpc('listBU');
     if (Array.isArray(list) && list.length) {
+      _buList = list;
       sel.innerHTML = '<option value="ALL">Tất cả BU</option>' + list.map(b => `<option value="${esc(b.bu_code || b.bu)}">${esc(b.ten_bu || b.bu)}</option>`).join('');
     }
   } catch (e) { console.warn('[loadRptBUFilter]', e); }
@@ -196,7 +221,7 @@ function buildView(rows) {
   const map = new Map();
   for (const r of rows) {
     const g = r.nhom_san_pham || 'Chưa phân nhóm';
-    if (!map.has(g)) map.set(g, { name: g, items: [], q: Array(12).fill(0), v: Array(12).fill(0) });
+    if (!map.has(g)) map.set(g, { name: g, bu: r.bu || '', items: [], q: Array(12).fill(0), v: Array(12).fill(0) });
     const grp = map.get(g);
     grp.items.push(r);
     r.q.forEach((q, i) => { grp.q[i] += q; grp.v[i] += valOf(r, q); });
@@ -204,7 +229,11 @@ function buildView(rows) {
   const sum = a => a.reduce((x, y) => x + y, 0);
   const groups = [...map.values()].map(g => ({ ...g, tq: sum(g.q), tv: sum(g.v) }));
   const key = _unit === 'val' ? 'tv' : 'tq';
-  groups.sort((a, b) => b[key] - a[key] || viCmp(a.name, b.name));
+  // Nhóm cùng BU đứng liền nhau: BU lớn trước, trong BU thì nhóm lớn trước.
+  const buTot = {};
+  groups.forEach(g => { buTot[g.bu] = (buTot[g.bu] || 0) + g[key]; });
+  groups.sort((a, b) => (a.bu === b.bu ? 0 : (buTot[b.bu] - buTot[a.bu]) || viCmp(a.bu, b.bu))
+    || b[key] - a[key] || viCmp(a.name, b.name));
   const rowTot = r => sum(r.q.map(q => unitVal(r, q)));
   groups.forEach(g => g.items.sort((a, b) => rowTot(b) - rowTot(a) || viCmp(a.ma_bravo, b.ma_bravo)));
   const q = Array(12).fill(0), v = Array(12).fill(0);
@@ -346,13 +375,20 @@ function topGroupsHtml(view) {
   const key = _unit === 'val' ? 'tv' : 'tq';
   const total = view[key] || 1;
   const TOP = 6;
-  const list = view.groups.slice(0, TOP).map(g => ({ name: g.name, v: g[key], link: true }));
-  const rest = view.groups.slice(TOP);
+  const ranked = [...view.groups].sort((a, b) => b[key] - a[key] || viCmp(a.name, b.name));
+  const list = ranked.slice(0, TOP).map(g => ({ name: g.name, bu: g.bu, v: g[key], link: true }));
+  const rest = ranked.slice(TOP);
+  const buTot = new Map();
+  view.groups.forEach(g => buTot.set(g.bu, (buTot.get(g.bu) || 0) + g[key]));
   if (rest.length) list.push({ name: `Khác (${rest.length} nhóm)`, v: rest.reduce((s, g) => s + g[key], 0), link: false });
   const max = Math.max(...list.map(x => x.v), 1);
 
   return `<section class="rpt-card" aria-label="Top nhóm sản phẩm">
     <div class="rpt-card-head"><h3 class="rpt-card-title">Nhóm SP theo ${_unit === 'val' ? 'giá trị' : 'số lượng'}</h3></div>
+    <div class="rpt-bu-legend">${[...buTot].map(([bu, v]) => {
+      const c = buColor(bu);
+      return `<span class="pill" style="background:${c.bg};color:${c.fg}" title="${esc(fmtUnit(v))}">${esc(bu || 'Chưa có BU')} · ${pct(v, total)}%</span>`;
+    }).join('')}</div>
     <div class="flex flex-col gap-2.5">
       ${list.map(x => `<div>
         <div class="flex items-baseline justify-between gap-2 text-[12px]">
@@ -361,7 +397,7 @@ function topGroupsHtml(view) {
             : `<span class="truncate text-slate-500">${esc(x.name)}</span>`}
           <span class="shrink-0 text-slate-500 tabular-nums">${esc(fmtUnit(x.v))} · <b class="text-slate-700">${pct(x.v, total)}%</b></span>
         </div>
-        <div class="rpt-hbar"><div style="width:${(x.v / max * 100).toFixed(1)}%" class="${x.link ? '' : 'is-rest'}"></div></div>
+        <div class="rpt-hbar"><div style="width:${(x.v / max * 100).toFixed(1)}%${x.link ? `;background:${buColor(x.bu).bar}` : ''}" class="${x.link ? '' : 'is-rest'}"></div></div>
       </div>`).join('')}
     </div>
   </section>`;
@@ -387,7 +423,7 @@ function tableHtml(view, searching) {
       const vals = r.q.map(q => unitVal(r, q));
       const tot = vals.reduce((a, b) => a + b, 0);
       return `<tr class="rpt-item" data-mb="${esc(r.ma_bravo)}" tabindex="0" title="Xem các đợt đã đặt">
-        <td class="font-mono text-[11px] text-slate-700 nowrap pl-6">${esc(r.ma_bravo)}</td>
+        <td class="font-mono text-[11px] text-slate-700 nowrap pl-6" style="box-shadow:inset 4px 0 0 ${buColor(r.bu).bg}">${esc(r.ma_bravo)}</td>
         <td class="font-mono text-[11px] text-slate-500 nowrap">${esc(r.code_ncc || '—')}</td>
         <td class="text-slate-800 rpt-name">${esc(r.ten_hang || '')}</td>
         <td class="r num font-semibold text-primary-700 rpt-tot">${fmtCell(tot)}</td>
@@ -396,10 +432,11 @@ function tableHtml(view, searching) {
     }).join('');
     return `<tbody class="rpt-grp${open ? '' : ' is-collapsed'}" data-g="${gi}">
       <tr class="rpt-grp-row">
-        <td colspan="3">
+        <td colspan="3" style="box-shadow:inset 4px 0 0 ${buColor(g.bu).bar}">
           <button type="button" class="rpt-grp-btn" aria-expanded="${open}">
             <svg class="rpt-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
             <span class="truncate">${esc(g.name)}</span>
+            ${buPill(g.bu)}
             <span class="rpt-grp-meta">${g.items.length} vật tư · ${pct(gt, isVal ? view.tv : view.tq)}%</span>
           </button>
         </td>
@@ -531,7 +568,7 @@ function openDetail(r) {
       <div class="min-w-0 flex-1">
         <div class="font-mono text-[12px] text-slate-500">${esc(r.ma_bravo)}${r.code_ncc ? ' · ' + esc(r.code_ncc) : ''}</div>
         <h2 id="rptDetailTitle" class="text-[15px] font-semibold text-slate-800 leading-snug">${esc(r.ten_hang || r.ma_bravo)}</h2>
-        <div class="text-[12px] text-slate-500 mt-0.5">${esc(r.nhom_san_pham || 'Chưa phân nhóm')} · Năm TC ${esc(fyLabel(fy))}</div>
+        <div class="text-[12px] text-slate-500 mt-1 flex flex-wrap items-center gap-1.5">${buPill(r.bu)}<span>${esc(r.nhom_san_pham || 'Chưa phân nhóm')} · Năm TC ${esc(fyLabel(fy))}</span></div>
       </div>
       <button type="button" class="rpt-drawer-close" aria-label="Đóng">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>

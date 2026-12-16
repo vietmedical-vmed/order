@@ -356,7 +356,8 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 
 **M5. Báo cáo đặt hàng** — theo năm tài chính (tháng 4 → tháng 3, giờ VN theo `ngay_mo` của đợt), giá trị = Σ `sl_dat_hang` của đợt `APPROVED` / `COMPLETED` / `CLOSED`. Lọc năm tài chính, BU, nhiều nhóm SP, miền, tìm kiếm; nút chuyển Số lượng / Giá trị (giá trị = SL × `don_gia_thau_moi`, bảng hiện triệu đồng).
 - 4 thẻ KPI: tổng giá trị, tổng SL (kèm % so cùng kỳ năm trước, cùng số tháng đã qua; ẩn khi đang tìm kiếm), số vật tư / nhóm SP / đợt, tháng đặt nhiều nhất.
-- Biểu đồ cột theo tháng chia Miền Bắc / Miền Nam; thẻ top 6 nhóm SP (bấm để nhảy tới nhóm trong bảng).
+- Biểu đồ cột theo tháng chia Miền Bắc (xanh) / Miền Nam (hổ phách), cùng màu pill miền ở màn Quản lý; thẻ top 6 nhóm SP (bấm để nhảy tới nhóm trong bảng) kèm tỷ trọng từng BU.
+- Màu theo BU: nhóm SP cùng BU cùng màu (CH&CS xanh ngọc, CTTM & CTUT tím, THNS & CSVT hồng) ở thanh top nhóm, viền trái + nhãn BU trên dòng nhóm của bảng và panel vật tư. Bảng xếp nhóm cùng BU liền nhau (BU lớn trước).
 - Bảng nhóm SP × 12 tháng (gộp theo quý): dòng nhóm có tổng phụ, thu/mở từng nhóm hoặc tất cả, vật tư sắp theo tổng giảm dần, ô tô đậm theo độ lớn trong dòng, tháng chưa tới làm mờ, header và dòng Tổng cộng dính.
 - Bấm vật tư: panel bên phải liệt kê các đợt đã đặt (tên đợt, miền, trạng thái, ngày mở, SL), tổng SL, giá trị, đơn giá, chia miền.
 - Xuất Excel 2 sheet (Số lượng, Giá trị) có dòng tổng nhóm và tổng cộng.

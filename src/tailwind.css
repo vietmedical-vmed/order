@@ -435,9 +435,10 @@ body.is-purchasing [data-view="approval"][data-need="approver"] { display: inlin
 .rpt-bar-lbl { padding-top: 4px; font-size: 11px; color: #65676b; text-align: center; line-height: 1.2; }
 .rpt-bar-col.is-future .rpt-bar-lbl { color: #ccd0d5; }
 .rpt-hbar { height: 6px; background: #f0f2f5; border-radius: 3px; margin-top: 3px; overflow: hidden; }
-/* Nhóm SP: trung tính như cột Nhóm SP ở màn Quản lý (không trùng màu miền). */
+/* Nhóm SP: màu theo BU (gán inline trong report.js); mặc định xám. */
 .rpt-hbar > div { height: 100%; background: #8a8d91; border-radius: 3px; }
 .rpt-hbar > div.is-rest { background: #ccd0d5; }
+.rpt-bu-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
 .rpt-top-link { color: #3a3b3c; text-align: left; min-width: 0; }
 .rpt-top-link:hover { color: #0c5dc7; text-decoration: underline; }
 
