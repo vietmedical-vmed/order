@@ -43,3 +43,5 @@ export function canApprove() {
 export function canCreateSession() { return state.user.role === 'ADMIN' || state.user.role === 'AM'; }
 // Khớp listCatalog / saveCatalog trên order-api (PM bị server giới hạn theo scope).
 export function canEditCatalog() { return ['ADMIN', 'MANAGER', 'PM'].includes(state.user.role); }
+// Màn Cấu hình hệ thống: Admin sửa hết; PM chỉ xem tab Công thức, sửa Số tháng đặt + Safety stock nhóm mình.
+export function canViewConfig() { return ['ADMIN', 'PM'].includes(state.user.role); }

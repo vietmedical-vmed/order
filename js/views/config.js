@@ -1,5 +1,6 @@
-// ============ MÀN CẤU HÌNH (chỉ Admin) ============
+// ============ MÀN CẤU HÌNH (Admin + PM) ============
 // 3 tab con: Công thức gợi ý | Email thông báo | Dữ liệu & chỉ số.
+// PM: chỉ tab Công thức, chỉ nhóm trong scope, chỉ sửa Số tháng đặt + Safety stock (server cũng chặn).
 // Tab Công thức và tab Email có thanh lưu dính đáy, chỉ hiện khi có thay đổi chưa lưu.
 // Các tab chỉ ẩn/hiện (không dựng lại DOM) nên chuyển tab không mất phần đang sửa.
 import { $, $$, esc, fmtDate } from '../utils.js';
@@ -9,11 +10,25 @@ import { toast } from '../toast.js';
 
 const TABS = ['formula', 'email', 'data'];
 const TAB_KEY = 'order.cfgTab';
-const DEFAULT_IDS = ['cfgK1', 'cfgK2', 'cfgLeadtime', 'cfgSoThangDat'];
+const DEFAULT_IDS = ['cfgK1', 'cfgK2', 'cfgLeadtime', 'cfgSoThangDat', 'cfgSafety'];
+const PM_GROUP_KEYS = new Set(['so_thang_dat', 'safety_stock']);   // ô nhóm PM được sửa
+const isPmMode = () => state.user.role === 'PM';
 
 export async function initConfigView() {
-  if (state.user.role !== 'ADMIN') {
-    $('#main').innerHTML = '<div class="empty-state">Chỉ Admin mới truy cập được tab này</div>';
+  if (state.user.role !== 'ADMIN' && !isPmMode()) {
+    $('#main').innerHTML = '<div class="empty-state">Bạn không có quyền truy cập tab này</div>';
+    return;
+  }
+  if (isPmMode()) {
+    // Ẩn tab Email / Dữ liệu, nút Lịch sử / Đặt lại; khoá ô mặc định.
+    $$('.cfg-tab').forEach(b => { if (b.dataset.cfgTab !== 'formula') b.remove(); });
+    $$('.cfg-pane').forEach(p => { if (p.dataset.cfgPane !== 'formula') p.remove(); });
+    ['cfgLogOpen', 'cfgReset'].forEach(id => $('#' + id).classList.add('hidden'));
+    DEFAULT_IDS.forEach(id => { $('#' + id).disabled = true; });
+    $('#cfgPmNote').classList.remove('hidden');
+    bindTabs();
+    bindFormula();
+    loadFormula();
     return;
   }
   bindTabs();
@@ -42,7 +57,7 @@ function bindTabs() {
   }));
   let saved = '';
   try { saved = localStorage.getItem(TAB_KEY) || ''; } catch (e) {}
-  showTab(TABS.includes(saved) ? saved : 'formula');
+  showTab(TABS.includes(saved) && !isPmMode() ? saved : 'formula');
 }
 
 function showTab(name) {
@@ -95,6 +110,7 @@ async function loadFormula() {
     $('#cfgK2').value = cfg.k2;
     $('#cfgLeadtime').value = cfg.leadtime_thang_default;
     $('#cfgSoThangDat').value = cfg.so_thang_dat_default;
+    $('#cfgSafety').value = cfg.safety_stock_default ?? 1;
     renderCfgGroups(cfg.groups_list || [], cfg.groups || {});
     setOrig(formulaInputs());
     updateCfgSumNote();
@@ -122,7 +138,7 @@ function bindFormula() {
 
   $('#cfgReset').addEventListener('click', () => {
     $('#cfgK1').value = 0.8; $('#cfgK2').value = 0.2;
-    $('#cfgLeadtime').value = 3; $('#cfgSoThangDat').value = 3;
+    $('#cfgLeadtime').value = 3; $('#cfgSoThangDat').value = 3; $('#cfgSafety').value = 1;
     updateCfgSumNote();
     updateCfgGroupPlaceholders();
     updateFormulaDirty();
@@ -146,6 +162,7 @@ async function saveFormula() {
     k2: parseFloat($('#cfgK2').value),   // TB KH 3 tháng
     leadtime_thang_default: parseFloat($('#cfgLeadtime').value),
     so_thang_dat_default: parseFloat($('#cfgSoThangDat').value),
+    safety_stock_default: parseFloat($('#cfgSafety').value),
     groups: collectCfgGroups(),
   };
   if (isNaN(cfg.k1) || isNaN(cfg.k2)) {
@@ -161,7 +178,7 @@ async function saveFormula() {
     applyGroupFilter();
     setMsg($('#cfgMsg'), '✓ Đã lưu lúc ' + new Date().toLocaleTimeString('vi-VN'), 'ok');
     toast('Đã lưu cấu hình. Cột Gợi ý sẽ cập nhật khi mở tab Chi tiết.');
-    renderConfigLog();
+    if (!isPmMode()) renderConfigLog();
   } catch (e) {
     setMsg($('#cfgMsg'), 'Lỗi: ' + e.message, 'err');
   } finally {
@@ -181,15 +198,18 @@ function renderCfgGroups(list, groups) {
   const body = $('#cfgGroupBody');
   if (!body) return;
   if (!list.length) {
-    body.innerHTML = `<tr><td colspan="6" class="text-slate-500 text-center py-3 text-[12px]">Chưa có nhóm sản phẩm nào — tích chọn vật tư ở tab "Danh mục đặt hàng" trước.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="text-slate-500 text-center py-3 text-[12px]">${isPmMode()
+      ? 'Tài khoản chưa được gán nhóm sản phẩm nào.'
+      : 'Chưa có nhóm sản phẩm nào — tích chọn vật tư ở tab "Danh mục đặt hàng" trước.'}</td></tr>`;
     updateGroupCount();
     return;
   }
   const cell = (g, k, step, min, max, label) => {
     const gc = groups[g] || {};
     const v = (gc[k] === undefined || gc[k] === null) ? '' : gc[k];
-    return `<td class="c"><input type="number" class="cfg-grp-input px-2 py-1 border border-slate-200 rounded text-[12px] w-full outline-none focus:border-primary-500"
-      data-k="${k}" step="${step}" min="${min}" max="${max}" value="${v}" aria-label="${esc(label)} — ${esc(g)}"/></td>`;
+    const dis = isPmMode() && !PM_GROUP_KEYS.has(k) ? ' disabled' : '';
+    return `<td class="c"><input type="number" class="cfg-grp-input px-2 py-1 border border-slate-200 rounded text-[12px] w-full outline-none focus:border-primary-500 disabled:bg-slate-50 disabled:text-slate-500"
+      data-k="${k}" step="${step}" min="${min}" max="${max}" value="${v}"${dis} aria-label="${esc(label)} — ${esc(g)}"/></td>`;
   };
   body.innerHTML = list.map(g => `<tr data-cfg-grp="${esc(g)}">
     <td class="text-slate-700 text-[12px]"><span class="cfg-grp-name">${esc(g)}</span></td>
@@ -236,8 +256,7 @@ function updateGroupCount() {
 }
 
 function updateCfgGroupPlaceholders() {
-  // Safety stock không có ô mặc định: nhóm để trống = 0 tháng.
-  const ph = { k1: $('#cfgK1').value, k2: $('#cfgK2').value, leadtime_thang: $('#cfgLeadtime').value, so_thang_dat: $('#cfgSoThangDat').value, safety_stock: '0' };
+  const ph = { k1: $('#cfgK1').value, k2: $('#cfgK2').value, leadtime_thang: $('#cfgLeadtime').value, so_thang_dat: $('#cfgSoThangDat').value, safety_stock: $('#cfgSafety').value };
   $$('#cfgGroupBody .cfg-grp-input').forEach(inp => {
     inp.placeholder = ph[inp.dataset.k] !== '' ? ph[inp.dataset.k] : '—';
   });
@@ -307,6 +326,7 @@ async function renderConfigLog() {
           <th class="c" style="width:60px">k2</th>
           <th class="c" style="width:80px">Leadtime</th>
           <th class="c" style="width:90px">Số tháng đặt</th>
+          <th class="c" style="width:90px">Safety stock</th>
           <th>Nhóm riêng</th>
         </tr></thead>
         <tbody>${list.map((r, i) => {
@@ -319,6 +339,7 @@ async function renderConfigLog() {
             <td class="c num text-slate-700">${esc(v.k2 ?? '—')}</td>
             <td class="c num text-slate-700">${esc(v.leadtime_thang_default ?? '—')}</td>
             <td class="c num text-slate-700">${esc(v.so_thang_dat_default ?? '—')}</td>
+            <td class="c num text-slate-700">${esc(v.safety_stock_default ?? '—')}</td>
             <td class="text-slate-500 text-[12px]">${esc(grpSummary(v.groups))}</td>
           </tr>`;
         }).join('')}</tbody>

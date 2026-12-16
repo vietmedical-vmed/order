@@ -4,7 +4,7 @@
 import { $, $$, esc } from './utils.js';
 import { TOKEN_KEY } from './config.js';
 import { API_BASE, rpc, rpcRaw, fetchWithTimeout, headers, setAuthLostHandler } from './api.js';
-import { state, roleLabel, canApprove, canCreateSession, canEditCatalog, isAM, isPurchasing, userMiens } from './state.js';
+import { state, roleLabel, canApprove, canCreateSession, canEditCatalog, canViewConfig, isAM, isPurchasing, userMiens } from './state.js';
 import { toast } from './toast.js';
 import { askConfirm } from './modal.js';
 import { scheduleTokenExpiryWarning, clearTokenExpiryWarning } from './auth.js';
@@ -248,12 +248,14 @@ function bindNav() {
     if (a.dataset.need === 'approver' && !okApprover) a.style.display = 'none';
     if (a.dataset.need === 'admin' && state.user.role !== 'ADMIN') a.style.display = 'none';
     if (a.dataset.need === 'catalog' && !okCatalog) a.style.display = 'none';
+    if (a.dataset.need === 'config' && !canViewConfig()) a.style.display = 'none';
 
     a.addEventListener('click', e => {
       e.preventDefault();
       if (a.dataset.need === 'approver' && !okApprover) return;
       if (a.dataset.need === 'admin' && state.user.role !== 'ADMIN') return;
       if (a.dataset.need === 'catalog' && !okCatalog) return;
+      if (a.dataset.need === 'config' && !canViewConfig()) return;
       $$('.nav-tab').forEach(x => {
         x.classList.remove('active');
         x.setAttribute('aria-current', 'false');

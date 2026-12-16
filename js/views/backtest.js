@@ -48,7 +48,7 @@ function opts() {
 // ss = Safety stock (số tháng) của nhóm — luôn lấy theo cấu hình nhóm, kể cả chế độ tuỳ chỉnh k.
 function paramsFor(o, nhom) {
   const g = (_cfg && _cfg.groups && nhom && _cfg.groups[nhom]) || {};
-  const ss = Math.max(0, Number(g.safety_stock) || 0);
+  const ss = Math.max(0, Number(g.safety_stock ?? _cfg?.safety_stock_default ?? 1) || 0);
   if (o.mode === 'custom' || !_cfg) return { k1: o.k1, k2: o.k2, lt: o.lt, n: o.n, khLt: o.lt, khN: o.n, ss };
   const n = Math.max(1, rnd(g.so_thang_dat ?? _cfg.so_thang_dat_default));
   const lt = Math.min(12, Math.max(0, rnd(g.leadtime_thang ?? _cfg.leadtime_thang_default)));

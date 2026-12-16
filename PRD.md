@@ -16,7 +16,7 @@
 | Luồng duyệt | PM sửa được SL PM duyệt ở đợt `APPROVED`. Nếu SL đổi, đợt quay về `PM_APPROVED` và Manager phải duyệt lại. Manager sửa SL đặt hàng ở đợt `APPROVED` thì hệ thống gửi email số mới (`MANAGER_UPDATE`). |
 | Tên đợt | Thêm mã miền sau BU: `T{tháng}/{năm} · BU · MIỀN · …`. |
 | Màn Chi tiết đặt hàng | Chế độ xem "Theo bộ / A→Z": nhóm theo Dòng sản phẩm → Bộ vật tư → "Dùng chung" (chia theo thành phần). Filter "Bộ vật tư". Thanh lọc 2 hàng: BU, Miền dạng dropdown, "Xem toàn bộ / Chỉ mã có số lượng". |
-| Màn PM duyệt | PM xem đợt thấy cả 2 miền: tồn kho, chỉ số, Gợi ý tách cột Miền Bắc / Miền Nam. Nhóm cột "Thông tin thêm" (FY, Safety stock, Số tháng đặt, Leadtime, DM, PO, Gợi ý) ẩn mặc định. |
+| Màn PM duyệt | PM xem đợt thấy cả 2 miền: tồn kho, chỉ số, Gợi ý tách cột Miền Bắc / Miền Nam. Nhóm cột "Thông tin thêm" (FY, DM, PO, Gợi ý) ẩn mặc định. |
 | Xuất Excel | Thứ tự dòng khớp màn hình (theo bộ); thêm cột "Khối" và "Bộ vật tư"; PM xuất cột tách 2 miền. |
 | Danh mục | Cột mới `shared.dm_bo_vat_tu.dong_san_pham` (sql/28), nạp từ cột "Dòng sản phẩm" của file danh mục. |
 | Email | Email "Đã duyệt" có dòng nhắc in đậm "Sale Support tạo Đề nghị mua hàng (DM)". `notify-sender` gửi kèm bản HTML khi nội dung có `**…**`. |
@@ -149,7 +149,7 @@ Role gốc trong `shared.users.role` được map sang mã nội bộ (`ROLE_MAP
 | Xem "Quản lý đặt hàng" | ✅ chỉ xem | ✅ | ✅ | ✅ | ✅ chỉ xem + PO |
 | Danh mục đặt hàng (`saveCatalog`) | ❌ | ✅ SKU trong scope | ✅ | ✅ | ❌ |
 | Báo cáo đặt hàng | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Cấu hình hệ thống (công thức, email, chỉ số) | ❌ | ❌ | ❌ | ✅ | ❌ |
+| Cấu hình hệ thống (công thức, email, chỉ số) | ❌ | ✅ chỉ tab Công thức: sửa Số tháng đặt + Safety stock nhóm trong scope | ❌ | ✅ | ❌ |
 | Kiểm chứng gợi ý | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Tab Nhật ký | ❌ | ❌ | ❌ | ✅ | ❌ |
 
@@ -245,8 +245,8 @@ DRAFT ──────────► SUBMITTED ◄─────────
 2. Sửa `dat_hang` (bật/tắt), `muc_do_sd` ("Hay sử dụng" / "Ít sử dụng" / "Hiếm khi sử dụng"). PM chỉ thấy và sửa SKU trong scope. Safety stock cấu hình theo nhóm sản phẩm ở tab Cấu hình.
 3. Lưu (`saveCatalog`): gom patch giống nhau, UPDATE theo lô 200 SKU.
 
-**F7. Cấu hình hệ thống (Admin)** — 3 tab con, mỗi tab có thanh lưu dính đáy:
-1. **Công thức gợi ý**: `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default` + override theo nhóm sản phẩm (`k1`, `k2`, leadtime, số tháng đặt, Safety stock theo tháng; trống = 0). Lưu (`saveConfig`) cập nhật `app_config.goi_y` và thêm 1 dòng `order_config_log`.
+**F7. Cấu hình hệ thống (Admin; PM giới hạn)** — 3 tab con, mỗi tab có thanh lưu dính đáy. PM chỉ thấy tab Công thức gợi ý, chỉ thấy nhóm trong scope, chỉ sửa Số tháng đặt và Safety stock của nhóm; mặc định chỉ xem. Server (`saveConfig`) giữ nguyên mọi giá trị khác khi PM lưu.
+1. **Công thức gợi ý**: `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `safety_stock_default` (mặc định 1 tháng) + override theo nhóm sản phẩm (`k1`, `k2`, leadtime, số tháng đặt, Safety stock theo tháng; trống = dùng mặc định). Lưu (`saveConfig`) cập nhật `app_config.goi_y` và thêm 1 dòng `order_config_log`.
 2. **Email thông báo**: danh sách user, sửa email nhận (`shared.users.email`, nhiều email ngăn bằng `,` hoặc `;`).
 3. **Dữ liệu & chỉ số**: thông tin lần tính cache gần nhất và nút "Tính lại chỉ số" (`refreshIndicators` → RPC `refresh_usage_indicators`).
 
@@ -332,11 +332,12 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 - Stat cards 1 dòng, cập nhật theo bộ lọc. Ngày tồn kho hiển thị dạng tag.
 - Thẻ nhóm SP (mặc định gập): SKU, Tổng tồn, SL yêu cầu, SL PM duyệt, SL đặt hàng.
 - Bảng SKU × chỉ số, cột trái đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên; Safety stock hiện "X tháng" (số của nhóm sản phẩm).
-- Ô MoI so với hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock: MoI lớn hơn = thừa hàng, tô cam; MoI nhỏ hơn = thiếu hàng, tô đỏ.
+- Không hiện cột Safety stock, Số tháng đặt, Leadtime. Cột "Hệ số tồn kho TC" (= Số tháng đặt + Safety stock) đứng ngay sau MoI.
+- Ô MoI so với hệ số tồn kho tiêu chuẩn: MoI lớn hơn = thừa hàng, tô cam; MoI nhỏ hơn = thiếu hàng, tô đỏ.
 - Tooltip công thức cho Tổng tồn, %SD, TB tháng TH, TB tháng KH, Gợi ý.
 - Ô nhập theo bước (AM: `sl_dat`; PM: `sl_duyet`; Manager: `sl_dat_hang`; CTTM Manager: `sl_duyet`; Admin: cả 3).
 - Cột số căn giữa dưới tiêu đề; cột Mã / Tên không bị co; header nổi luôn khớp độ rộng cột.
-- Màn PM khi mở đợt: header 2 tầng với cột con Miền Bắc / Miền Nam (xem F3 bước 3b). Nhóm cột "Thông tin thêm" (SL TH FY24 / FY25 / FY26, Safety stock, Số tháng đặt, Leadtime, DM, PO, Gợi ý MB, Gợi ý MN) đặt ngay trước SL yêu cầu, ẩn mặc định, bấm nút trên header để mở; lựa chọn nhớ trong `localStorage`.
+- Màn PM khi mở đợt: header 2 tầng với cột con Miền Bắc / Miền Nam (xem F3 bước 3b). Nhóm cột "Thông tin thêm" (SL TH FY24 / FY25 / FY26, DM, PO, Gợi ý MB, Gợi ý MN) đặt ngay trước SL yêu cầu, ẩn mặc định, bấm nút trên header để mở; lựa chọn nhớ trong `localStorage`.
 
 **M3. Quản lý đặt hàng (danh sách đợt)**
 - Lọc theo miền / BU / nhóm SP / trạng thái.
@@ -356,7 +357,7 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 - Gợi ý = `max(0, Dự báo + Safety − Tồn tại T)`, Safety = `(k1·TB TH + k2·TB KH) × Safety stock (tháng) của nhóm`; Tồn cuối = `Tồn + Gợi ý − Σ thực tế` (< 0 = hết hàng).
 - Chỉ số tổng hợp WAPE; dò lưới k1/k2 (bước 0,1) tìm cặp WAPE thấp nhất. Lọc BU / nhóm / miền. Xuất Excel.
 
-**M7. Cấu hình hệ thống (Admin)** — xem F7.
+**M7. Cấu hình hệ thống (Admin; PM giới hạn)** — xem F7.
 
 **M8. Nhật ký (Admin)** — lọc theo user / action / đợt. Cột thời gian, người dùng, thao tác, đợt không xuống dòng; cột chi tiết chiếm phần còn lại.
 
@@ -457,7 +458,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 
 `usage_indicators`: `tb_th, tb_kh_3_thang, sl_th_fy24, sl_th_fy25, sl_th_fy26_ytd, ty_le_sd_pct`.
 
-`app_config.goi_y`: `{k1, k2, so_thang_dat_default, leadtime_thang_default, groups}`.
+`app_config.goi_y`: `{k1, k2, so_thang_dat_default, leadtime_thang_default, safety_stock_default, groups}`.
 
 `order_config_log`: `(id, cfg_key, value, created_at, created_by)`.
 
@@ -513,7 +514,7 @@ tb_th         = SL TH / số tháng có phát sinh trong cửa sổ
                 nguồn:  mã CH&CS → app_order.sv; mã BU khác → app_sale.hoa_don_bovattu
 tb_kh_3_thang = TB kế hoạch (sale_target) trong cửa sổ lệch leadtime; SKU thuộc bộ cộng theo bộ
 tong_ton      = Σ (DA + KG + đi đường − vét thầu) các SKU của sản phẩm
-safety_stock  = số tháng tồn an toàn của nhóm sản phẩm (app_config.goi_y.groups.<nhóm>.safety_stock, trống = 0)
+safety_stock  = số tháng tồn an toàn của nhóm sản phẩm (groups.<nhóm>.safety_stock, trống = safety_stock_default = 1)
 he_so_ton_tc  = so_thang_dat + safety_stock          (hệ số tồn kho tiêu chuẩn, so với MoI)
 goi_y_sp      = max(0, (k1·tb_th + k2·tb_kh_3_thang) × he_so_ton_tc − tong_ton)
 goi_y_dat     = round(goi_y_sp × ty_le_sd_pct / 100)
@@ -760,7 +761,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 | Tổng tồn | `stock_agg.tong_ton` |
 | TB tháng TH, TB tháng KH, SL TH FY, %SD | `app_order.usage_indicators` |
 
-**Cấu hình gợi ý** (`app_order.app_config.value`): `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `groups.<nhóm>.{k1, k2, so_thang_dat, leadtime_thang, safety_stock}`.
+**Cấu hình gợi ý** (`app_order.app_config.value`): `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `safety_stock_default`, `groups.<nhóm>.{k1, k2, so_thang_dat, leadtime_thang, safety_stock}`.
 
 **Nhật ký** (`app_order.audit_log`): `timestamp`, `username`, `action`, `session_id`, `detail`.
 

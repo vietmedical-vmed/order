@@ -275,7 +275,7 @@
       <button class="nav-tab" data-view="catalog" data-need="catalog">Danh mục đặt hàng</button>
       <button class="nav-tab" data-view="report">Báo cáo đặt hàng</button>
       <button class="nav-tab" data-view="backtest" data-need="admin">Kiểm chứng gợi ý</button>
-      <button class="nav-tab" data-view="config" data-need="admin">Cấu hình hệ thống</button>
+      <button class="nav-tab" data-view="config" data-need="config">Cấu hình hệ thống</button>
       <button class="nav-tab" data-view="audit" data-need="admin">Nhật ký</button>
     </nav>
   </header>
@@ -313,7 +313,7 @@
     <section id="cfgPaneFormula" role="tabpanel" class="cfg-pane space-y-4 max-w-5xl" data-cfg-pane="formula">
       <div class="bg-white rounded-lg border border-slate-200 px-4 py-3">
         <code class="block bg-slate-50 border border-slate-200 px-3 py-2 rounded text-[12px] text-slate-800 overflow-x-auto">Gợi ý = (k1·TB tháng TH + k2·TB KH 3 tháng) × (Số tháng đặt + Safety stock) − Tổng tồn</code>
-        <p class="mt-2 text-[12px] text-slate-600 leading-relaxed">Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (tháng, cấu hình theo nhóm sản phẩm). Ở màn Chi tiết, ô MoI tô <span class="px-1 rounded bg-warning-100 text-warning-800 font-semibold">cam</span> khi MoI lớn hơn hệ số này (thừa hàng), tô <span class="px-1 rounded bg-danger-100 text-danger-800 font-semibold">đỏ</span> khi nhỏ hơn (thiếu hàng).</p>
+        <p class="mt-2 text-[12px] text-slate-600 leading-relaxed">Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (tháng; mặc định 1, cấu hình riêng theo nhóm sản phẩm). Ở màn Chi tiết, ô MoI tô <span class="px-1 rounded bg-warning-100 text-warning-800 font-semibold">cam</span> khi MoI lớn hơn hệ số này (thừa hàng), tô <span class="px-1 rounded bg-danger-100 text-danger-800 font-semibold">đỏ</span> khi nhỏ hơn (thiếu hàng).</p>
         <details class="mt-2 text-[12px] text-slate-600">
           <summary class="cursor-pointer text-primary-700 font-medium select-none">Cách tính TB tháng TH</summary>
           <p class="mt-2 leading-relaxed">TB tháng TH = SL thực hiện chia cho <strong>số tháng có phát sinh</strong>, kết thúc ở tháng liền trước: mã "Hay sử dụng" lấy 6 tháng gần nhất; mã "Ít sử dụng", "Hiếm khi sử dụng" và chưa phân loại lấy 12 tháng gần nhất.</p>
@@ -336,7 +336,7 @@
             </button>
           </div>
         </div>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
           <label class="block">
             <span class="text-[12px] text-slate-600 font-medium">k1 — TB tháng TH</span>
             <input type="number" id="cfgK1" step="0.05" min="0" max="2" class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-md text-[13px] focus:border-primary-500 focus:ring-2 focus:ring-primary-100 outline-none"/>
@@ -353,6 +353,10 @@
             <span class="text-[12px] text-slate-600 font-medium">Số tháng đặt</span>
             <input type="number" id="cfgSoThangDat" step="1" min="1" max="12" class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-md text-[13px] focus:border-primary-500 focus:ring-2 focus:ring-primary-100 outline-none"/>
           </label>
+          <label class="block">
+            <span class="text-[12px] text-slate-600 font-medium">Safety stock (tháng)</span>
+            <input type="number" id="cfgSafety" step="0.5" min="0" max="12" class="mt-1 w-full px-3 py-2 border border-slate-200 rounded-md text-[13px] focus:border-primary-500 focus:ring-2 focus:ring-primary-100 outline-none"/>
+          </label>
         </div>
         <div id="cfgSumNote" class="text-[12px] mt-3"></div>
       </div>
@@ -361,7 +365,7 @@
         <div class="flex items-center gap-2 mb-3 flex-wrap">
           <div class="mr-auto">
             <h3 class="text-[14px] font-semibold text-slate-800">Cấu hình riêng theo nhóm sản phẩm</h3>
-            <p class="text-[12px] text-slate-500">Để trống một ô = dùng giá trị mặc định (số mờ trong ô).</p>
+            <p class="text-[12px] text-slate-500">Để trống một ô = dùng giá trị mặc định (số mờ trong ô).<span id="cfgPmNote" class="hidden"> PM chỉ sửa được Số tháng đặt và Safety stock của nhóm mình phụ trách.</span></p>
           </div>
           <div class="relative">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true"><path d="m21 21-4.34-4.34"/><path d="M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z"/></svg>
@@ -381,7 +385,7 @@
               <th class="c" style="width:120px">k2 (TB KH)</th>
               <th class="c" style="width:120px">Leadtime (tháng)</th>
               <th class="c" style="width:120px">Số tháng đặt</th>
-              <th class="c" style="width:120px" title="Số tháng tồn an toàn. Trống = 0">Safety stock (tháng)</th>
+              <th class="c" style="width:120px" title="Số tháng tồn an toàn. Trống = dùng mặc định">Safety stock (tháng)</th>
             </tr></thead>
             <tbody id="cfgGroupBody"></tbody>
           </table>

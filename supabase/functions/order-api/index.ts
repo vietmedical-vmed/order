@@ -39,7 +39,7 @@ const ORDER_ROLES = new Set(["ADMIN", "MANAGER", "AM", "PM", "PURCHASING"]);
 // -> fallback về so_thang_dat_default (giữ hành vi cũ khi leadtime ~ số tháng đặt).
 // k1 = TB tháng TH (thực hiện), k2 = TB KH. Trước đây có 3 hệ số (CKNT/YTD/KH = .4/.4/.2);
 // CKNT + YTD đã gộp thành TB TH nên mặc định mới = .8/.2 (giữ nguyên tổng trọng số).
-const DEFAULT_CFG = { k1: 0.8, k2: 0.2, so_thang_dat_default: 3, leadtime_thang_default: 3 };
+const DEFAULT_CFG = { k1: 0.8, k2: 0.2, so_thang_dat_default: 3, leadtime_thang_default: 3, safety_stock_default: 1 };
 
 // ---------- token ----------
 function b64urlToBytes(s: string): Uint8Array {
@@ -160,6 +160,38 @@ function normalizeCfg(raw: any) {
     so_thang_dat_default,
     // Chưa cấu hình leadtime -> dùng số tháng đặt (offset = số tháng đặt) như hiện tại.
     leadtime_thang_default: Number(c.leadtime_thang_default ?? so_thang_dat_default),
+    // Safety stock mặc định (số tháng) cho nhóm chưa cấu hình riêng.
+    safety_stock_default: hasNum(c.safety_stock_default) ? Number(c.safety_stock_default) : DEFAULT_CFG.safety_stock_default,
+    groups,
+  };
+}
+
+// PM lưu cấu hình: giữ nguyên mọi giá trị hiện hành, chỉ lấy so_thang_dat / safety_stock
+// của các nhóm thuộc scope PM từ dữ liệu gửi lên (ô trống = xoá override -> dùng mặc định).
+async function mergePmConfig(supa: SupabaseClient, u: any, input: any) {
+  const scope = parseScope((await getGrants(supa, u)).scope);
+  if (!scope.size) throw new Error("Tài khoản PM chưa được gán nhóm sản phẩm (scope)");
+  const { data } = await supa.schema("app_order").from("app_config").select("value").eq("key", "goi_y").maybeSingle();
+  const raw = data?.value || {};
+  const base = normalizeCfg(raw);
+  const groups: Record<string, any> = {};
+  for (const [g, e] of Object.entries(base.groups)) groups[g] = { ...(e as any) };
+  const gin = (input && input.groups && typeof input.groups === "object") ? input.groups : {};
+  for (const g of await listOrderGroups(supa)) {
+    if (!scope.has(normGroup(g))) continue;
+    const e = { ...(groups[g] || {}) };
+    const inp = gin[g] || {};
+    for (const k of ["so_thang_dat", "safety_stock"]) {
+      if (hasNum(inp[k])) e[k] = Number(inp[k]); else delete e[k];
+    }
+    if (Object.keys(e).length) groups[g] = e; else delete groups[g];
+  }
+  return {
+    k1: base.k1, k2: base.k2,
+    so_thang_dat_default: base.so_thang_dat_default,
+    safety_stock_default: base.safety_stock_default,
+    // Chưa từng lưu leadtime mặc định -> giữ trống để vẫn fallback theo số tháng đặt.
+    leadtime_thang_default: hasNum(raw.leadtime_thang_default) ? base.leadtime_thang_default : "",
     groups,
   };
 }
@@ -258,7 +290,7 @@ function cfgForGroup(cfg: any, group: string) {
     k2: g.k2 ?? cfg.k2,
     so_thang_dat_default: g.so_thang_dat ?? cfg.so_thang_dat_default,
     leadtime_thang_default: g.leadtime_thang ?? cfg.leadtime_thang_default,
-    safety_stock: num(g.safety_stock),   // số tháng; nhóm chưa cấu hình = 0
+    safety_stock: num(g.safety_stock ?? cfg.safety_stock_default),   // số tháng
   };
 }
 
@@ -1114,19 +1146,29 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     return await indicatorsInfoOf(supa);
   },
 
-  async getConfig(supa) {
+  // PM: chỉ thấy nhóm sản phẩm trong scope của mình (màn Cấu hình hệ thống, chế độ PM).
+  async getConfig(supa, u) {
     const cfg = await getKConfig(supa);
-    const groups_list = await listOrderGroups(supa);
+    let groups_list = await listOrderGroups(supa);
+    if (u && u.role === "PM") {
+      const scope = parseScope((await getGrants(supa, u)).scope);
+      groups_list = groups_list.filter((g) => scope.has(normGroup(g)));
+    }
     return { ...cfg, groups_list };
   },
 
   async saveConfig(supa, u, [config]) {
-    if (u.role !== "ADMIN") throw new Error("Chỉ Admin được sửa cấu hình");
+    if (u.role !== "ADMIN" && u.role !== "PM") throw new Error("Chỉ Admin / PM được sửa cấu hình");
+    // PM chỉ được sửa Số tháng đặt + Safety stock của nhóm trong scope: dựng cấu hình đầy đủ
+    // từ bản hiện hành, chỉ thay 2 ô đó, rồi đi qua cùng bước kiểm tra như Admin.
+    if (u.role === "PM") config = await mergePmConfig(supa, u, config);
     const c: any = {
       k1: Number(config.k1), k2: Number(config.k2),   // k1 = TB tháng TH, k2 = TB KH
       so_thang_dat_default: Number(config.so_thang_dat_default || 3),
+      safety_stock_default: hasNum(config.safety_stock_default) ? Number(config.safety_stock_default) : DEFAULT_CFG.safety_stock_default,
       groups: {},
     };
+    if (c.safety_stock_default < 0) throw new Error("Safety stock mặc định phải >= 0");
     if ([c.k1, c.k2].some((x) => isNaN(x))) throw new Error("k1/k2 phải là số");
     if ([c.k1, c.k2].some((x) => x < 0)) throw new Error("Hệ số k phải >= 0");
     if (isNaN(c.so_thang_dat_default) || c.so_thang_dat_default < 1) throw new Error("Số tháng đặt mặc định phải >= 1");

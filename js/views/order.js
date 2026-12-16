@@ -140,12 +140,6 @@ const BASE_COLUMNS = [
     agg: a => `<td class="c num">${dash0(a.tb_kh_3_thang)}</td>`,
   },
   {
-    key: 'safety_stock', label: 'Safety stock', cls: 'c', width: 90, sort: NUM,
-    title: 'Safety stock = số tháng tồn an toàn, cấu hình theo nhóm sản phẩm (tab Cấu hình)',
-    cell: r => `<td class="c num text-slate-600 text-[11px]">${r.safety_stock ? `${r.safety_stock} tháng` : '—'}</td>`,
-    agg: a => `<td class="c num">${a.safety_stock ? `${a.safety_stock} tháng` : '—'}</td>`,
-  },
-  {
     // MoI (Month of Inventory) = Tồn kho DA / TB tháng TH — tồn hiện có đủ dùng mấy tháng.
     // So với hệ số tồn kho tiêu chuẩn (Số tháng đặt + Safety stock): lớn hơn = thừa (cam), nhỏ hơn = thiếu (đỏ).
     key: 'moi', label: 'MoI', cls: 'c', width: 80, sort: NUM,
@@ -154,14 +148,11 @@ const BASE_COLUMNS = [
     agg: a => moiCell(moiOf(a), null),   // dòng tổng: có thể gộp nhiều nhóm -> chỉ hiện số
   },
   {
-    key: 'so_thang_dat', label: 'Số tháng đặt', cls: 'c', width: 78, sort: NUM,
-    cell: r => `<td class="c num text-slate-600 text-[11px]">${r.so_thang_dat ? `${Math.round(r.so_thang_dat)} tháng` : '—'}</td>`,
-    agg: () => `<td class="c num text-slate-400">—</td>`,
-  },
-  {
-    key: 'leadtime_thang', label: 'Leadtime', cls: 'c', width: 75, sort: NUM,
-    cell: r => `<td class="c num text-slate-600 text-[11px]">${r.leadtime_thang != null && r.leadtime_thang !== '' ? `${r.leadtime_thang} tháng` : '—'}</td>`,
-    agg: () => `<td class="c num text-slate-400">—</td>`,
+    // Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (cấu hình theo nhóm sản phẩm).
+    key: 'he_so_ton_tc', label: 'Hệ số tồn kho TC', cls: 'c', width: 90, sort: NUM,
+    title: 'Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (cấu hình theo nhóm sản phẩm) — mốc so sánh với MoI',
+    cell: r => { const v = stdMonthsOf(r); return `<td class="c num text-slate-600 text-[11px]">${v != null ? `${v} tháng` : '—'}</td>`; },
+    agg: a => `<td class="c num">${a.he_so_ton_tc ? `${a.he_so_ton_tc} tháng` : '—'}</td>`,
   },
   {
     key: 'goi_y_dat', label: 'Gợi ý', cls: 'c', width: 60, sort: NUM,
@@ -224,12 +215,12 @@ function columns() {
 // Đợt chỉ thuộc 1 miền (ô nhập SL theo miền đợt). PM xem đợt thì server kèm số của miền còn lại
 // (r.other) để so 2 miền: các cột tồn / tiêu thụ / Gợi ý tách 2 cột con Bắc - Nam, cột con của
 // miền đợt tô nổi bật, miền kia chỉ tham khảo. Mức độ không tách (danh mục chỉ có 1 giá trị).
-// Nhóm "Thông tin thêm" (FY, Safety stock, Số tháng đặt, Leadtime — số của miền đợt —, DM, PO,
+// Nhóm "Thông tin thêm" (FY — số của miền đợt —, DM, PO,
 // Gợi ý 2 miền) mặc định ẩn, gom thành 1 nút trên header ngay trước SL yêu cầu; bấm để hiện / ẩn
 // (nhớ trong localStorage).
 const SPLIT_KEYS = new Set(['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'ty_le_sd_pct', 'tb_th', 'tb_kh_3_thang', 'moi']);
 // Thứ tự trong nhóm ẩn; Gợi ý (tách 2 miền) đứng cuối, sát SL yêu cầu để dễ so.
-const HIDE_ORDER = ['sl_th_fy24', 'sl_th_fy25', 'sl_th_fy26_ytd', 'safety_stock', 'so_thang_dat', 'leadtime_thang', 'de_nghi_mua_hang', 'po'];
+const HIDE_ORDER = ['sl_th_fy24', 'sl_th_fy25', 'sl_th_fy26_ytd', 'de_nghi_mua_hang', 'po'];
 const HIDE_KEYS = new Set([...HIDE_ORDER, 'goi_y_dat']);
 const HIDE_GROUP = 'Thông tin thêm';
 const KH_SHOW_KEY = 'order_show_kh';
@@ -835,6 +826,7 @@ function sortValue(r, key) {
   }
   if (key === 'sl_dat' || key === 'sl_duyet' || key === 'sl_dat_hang') return qtyEffective(r, key);
   if (key === 'moi') return moiOf(r) ?? -1;   // không tính được -> xuống cuối khi xếp giảm dần
+  if (key === 'he_so_ton_tc') return stdMonthsOf(r) ?? -1;
   return r[key];
 }
 
@@ -1172,14 +1164,14 @@ function plBlockHtml(pl, items, grp, opts = {}) {
     // TB KH ở mức san_pham (mọi mã bravo cùng phân loại chia sẻ 1 giá trị) -> KHÔNG cộng dồn,
     // lấy đúng giá trị đó (max phòng dòng lệch/0) để tổng phân loại không bị nhân số SKU.
     a.tb_kh_3_thang = Math.max(a.tb_kh_3_thang, Number(r.tb_kh_3_thang || 0));
-    // Safety stock là số tháng của nhóm (không cộng dồn theo SKU) -> lấy max.
-    a.safety_stock = Math.max(a.safety_stock, Number(r.safety_stock || 0));
+    // Hệ số tồn kho TC là số tháng của nhóm (không cộng dồn theo SKU) -> lấy max.
+    a.he_so_ton_tc = Math.max(a.he_so_ton_tc, stdMonthsOf(r) || 0);
     a.goi_y_dat += Number(r.goi_y_dat || 0);
     a.sl_dat += qtyEffective(r, 'sl_dat');
     a.sl_duyet += qtyEffective(r, 'sl_duyet');
     a.sl_dat_hang += qtyEffective(r, 'sl_dat_hang');
     return a;
-  }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, sl_th_fy24: 0, sl_th_fy25: 0, sl_th_fy26_ytd: 0, tb_th: 0, tb_kh_3_thang: 0, safety_stock: 0, goi_y_dat: 0, sl_dat: 0, sl_duyet: 0, sl_dat_hang: 0 });
+  }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, sl_th_fy24: 0, sl_th_fy25: 0, sl_th_fy26_ytd: 0, tb_th: 0, tb_kh_3_thang: 0, he_so_ton_tc: 0, goi_y_dat: 0, sl_dat: 0, sl_duyet: 0, sl_dat_hang: 0 });
 
   if (regionMode()) {
     agg.other = items.reduce((o, r) => {
