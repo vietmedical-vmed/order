@@ -13,6 +13,8 @@ const QUARTERS = [['Q1', 'T4 – T6'], ['Q2', 'T7 – T9'], ['Q3', 'T10 – T12'
 const ST_LABEL = { APPROVED: 'Đã duyệt', COMPLETED: 'Hoàn thành', CLOSED: 'Đã chốt' };
 const ST_CLS = { APPROVED: 'st-app', COMPLETED: 'st-done', CLOSED: 'st-done' };
 const MIEN_LABEL = { MB: 'Miền Bắc', MN: 'Miền Nam' };
+// Cùng màu pill miền ở màn Quản lý đặt hàng: Miền Bắc xanh, Miền Nam hổ phách.
+const MIEN_CLS = { MB: 'pill-info', MN: 'pill-mid' };
 
 let _filterBound = false;
 let _data = { fy: 0, fys: [], sessions: [], rows: [], prev: { q: [], v: [] } };
@@ -331,9 +333,9 @@ function monthChartHtml(rows) {
     <div class="rpt-card-head">
       <h3 class="rpt-card-title">${_unit === 'val' ? 'Giá trị' : 'Số lượng'} đặt theo tháng · Năm TC ${esc(fyLabel(fy))}</h3>
       <div class="rpt-legend">
-        <span><i class="rpt-sw rpt-seg-mb"></i>Miền Bắc</span>
-        <span><i class="rpt-sw rpt-seg-mn"></i>Miền Nam</span>
-        ${hasOther ? '<span><i class="rpt-sw rpt-seg-other"></i>Khác</span>' : ''}
+        <span class="pill ${MIEN_CLS.MB}">Miền Bắc</span>
+        <span class="pill ${MIEN_CLS.MN}">Miền Nam</span>
+        ${hasOther ? '<span class="pill pill-low">Khác</span>' : ''}
       </div>
     </div>
     <div class="rpt-bars">${bars}</div>
@@ -540,7 +542,7 @@ function openDetail(r) {
         <div class="rpt-mini"><div class="rpt-mini-l">Tổng SL đặt</div><div class="rpt-mini-v">${fmt(tq)}</div></div>
         <div class="rpt-mini"><div class="rpt-mini-l">Giá trị</div><div class="rpt-mini-v text-primary-700">${fmtVND(tq * (r.gia || 0))}</div></div>
         <div class="rpt-mini"><div class="rpt-mini-l">Đơn giá thầu</div><div class="rpt-mini-v">${r.gia ? fmt(r.gia) + ' đ' : '—'}</div></div>
-        <div class="rpt-mini"><div class="rpt-mini-l">Miền Bắc / Miền Nam</div><div class="rpt-mini-v">${fmt(reg.MB)} <span class="text-slate-400">/</span> ${fmt(reg.MN)}</div></div>
+        <div class="rpt-mini"><div class="rpt-mini-l">Miền Bắc / Miền Nam</div><div class="rpt-mini-v"><span class="rpt-mb-txt">${fmt(reg.MB)}</span> <span class="text-slate-400">/</span> <span class="rpt-mn-txt">${fmt(reg.MN)}</span></div></div>
       </div>
       <h3 class="text-[12px] uppercase tracking-wide text-slate-500 font-semibold mb-2">${list.length} đợt đã đặt</h3>
       <table class="w-full text-[12px]">
@@ -551,7 +553,7 @@ function openDetail(r) {
           <td class="py-2 pr-2">
             <div class="text-slate-800">${esc(x.s.ten_dot || x.s.id)}</div>
             <div class="mt-0.5 flex flex-wrap gap-1 items-center text-[11px] text-slate-500">
-              <span>${esc(MIEN_LABEL[x.s.mien] || x.s.mien || '—')}</span>
+              <span class="pill ${MIEN_CLS[x.s.mien] || 'pill-low'}">${esc(MIEN_LABEL[x.s.mien] || x.s.mien || '—')}</span>
               <span class="pill ${ST_CLS[x.s.trang_thai] || ''}">${esc(ST_LABEL[x.s.trang_thai] || x.s.trang_thai)}</span>
             </div>
           </td>
