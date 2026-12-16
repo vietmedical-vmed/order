@@ -50,7 +50,7 @@ const noteCell = (r, field, ctx) => {
   return `<td class="note-cell text-[11.5px] text-slate-500 italic">${esc(val || '—')}</td>`;
 };
 
-// MoI = Tồn kho (DA) / TB tháng TH, làm tròn XUỐNG. Không có mức dùng (TB tháng TH = 0)
+// MoI = Kho DA / TB tháng TH, làm tròn XUỐNG. Không có mức dùng (TB tháng TH = 0)
 // thì không tính được -> null (hiển thị '—'), tránh chia cho 0.
 const moiOf = (x) => {
   const th = Number(x.tb_th || 0);
@@ -112,11 +112,11 @@ const BASE_COLUMNS = [
     },
     agg: () => `<td></td>`,
   },
-  numCol('ton_kho', 'Tồn kho (DA)', 80),
-  numCol('hang_ktv_bv', 'Hàng ký gửi', 90),
-  numCol('hang_vet_thau', 'Vét thầu (GU)', 80),
-  numCol('hang_di_duong', 'Hàng đi đường', 90),
-  numCol('tong_ton', 'Tổng tồn', 80, { cellCls: 'font-semibold text-slate-800', aggCls: 'text-slate-900', override: { title: 'Tổng tồn = Tồn kho (DA) + Hàng ký gửi + Hàng đi đường − Vét thầu (GU)' } }),
+  numCol('ton_kho', 'Kho DA', 80),
+  numCol('hang_ktv_bv', 'Ký gửi', 90),
+  numCol('hang_vet_thau', 'Kho GU', 80),
+  numCol('hang_di_duong', 'Đi đường', 90),
+  numCol('tong_ton', 'Tổng tồn', 80, { cellCls: 'font-semibold text-slate-800', aggCls: 'text-slate-900', override: { title: 'Tổng tồn = Kho DA + Ký gửi + Đi đường − Kho GU' } }),
   {
     key: 'ty_le_sd_pct', label: '% SD', cls: 'c', width: 80, sort: NUM,
     title: '% sử dụng = SL TH mã bravo ÷ SL TH sản phẩm × 100 (cùng cửa sổ TH)',
@@ -139,7 +139,7 @@ const BASE_COLUMNS = [
     // MoI (Month of Inventory) = Tồn kho DA / TB tháng TH — tồn hiện có đủ dùng mấy tháng.
     // So với hệ số tồn kho tiêu chuẩn (Số tháng đặt + Safety stock): lớn hơn = thừa (cam), nhỏ hơn = thiếu (đỏ).
     key: 'moi', label: 'MoI', cls: 'c', width: 80, sort: NUM,
-    title: 'Month of Inventory = Tồn kho (DA) ÷ TB tháng TH — tồn hiện có đủ dùng bao nhiêu tháng (làm tròn xuống). So với hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock: cam = lớn hơn (thừa hàng), đỏ = nhỏ hơn (thiếu hàng).',
+    title: 'Month of Inventory = Kho DA ÷ TB tháng TH — tồn hiện có đủ dùng bao nhiêu tháng (làm tròn xuống). So với hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock: cam = lớn hơn (thừa hàng), đỏ = nhỏ hơn (thiếu hàng).',
     cell: r => moiCell(moiOf(r), stdMonthsOf(r)),
     agg: a => moiCell(moiOf(a), null),   // dòng tổng: có thể gộp nhiều nhóm -> chỉ hiện số
   },
@@ -569,7 +569,7 @@ function renderSessionBanner() {
             ${sess.bu ? `<span class="pill">${esc(sess.bu_label || sess.bu)}</span>` : ''}
             <span class="pill ${mienCls}">${sess.mien === 'MB' ? 'Miền Bắc' : 'Miền Nam'}</span>
             ${splitGroups(sess.nhom_san_pham).map(g => `<span class="pill pill-info" title="Đợt chỉ gồm danh mục các nhóm sản phẩm này">${esc(g)}</span>`).join('')}
-            ${sess.csh_dklh ? `<span class="pill pill-hot" title="Tồn kho / Vét thầu / Tổng tồn / Gợi ý chỉ tính lô của chủ sở hữu này">CSH: ${esc(sess.csh_dklh)}</span>` : ''}
+            ${sess.csh_dklh ? `<span class="pill pill-hot" title="Kho DA / Kho GU / Tổng tồn / Gợi ý chỉ tính lô của chủ sở hữu này">CSH: ${esc(sess.csh_dklh)}</span>` : ''}
           </div>
           <div class="text-[11px] text-slate-500 mt-0.5">Tạo bởi <span class="font-medium">${esc(sess.tao_boi || '—')}</span> · ${created}</div>
         </div>

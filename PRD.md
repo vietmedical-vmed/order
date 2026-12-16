@@ -221,7 +221,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
    - Nếu có SL thay đổi: đợt về `PM_APPROVED`, ghi lại `ngay_pm_duyet`, xoá `sl_dat_hang` của các dòng đã đổi (màn Manager điền sẵn từ SL PM mới), gửi email `PM_APPROVE` cho Manager.
    - Nếu chỉ sửa ghi chú: đợt giữ `APPROVED`.
    - Đợt `COMPLETED` khoá với PM.
-3b. **Màn PM xem 2 miền**: đợt thuộc 1 miền, nhưng PM cần biết tồn và chỉ số miền kia để quyết định mua mới hay điều chuyển. Khi PM mở đợt MB/MN, server trả thêm dữ liệu miền kia (`other`, `other_mien`), cùng ngày chốt tồn với đợt, không khoá theo CSH. Màn hình tách các cột Tồn kho (DA), Ký gửi, Vét thầu (GU), Đi đường, Tổng tồn, %SD, TB tháng TH, TB tháng KH, MoI, Gợi ý thành 2 cột con "Miền Bắc" / "Miền Nam"; cột của miền đợt được tô nổi.
+3b. **Màn PM xem 2 miền**: đợt thuộc 1 miền, nhưng PM cần biết tồn và chỉ số miền kia để quyết định mua mới hay điều chuyển. Khi PM mở đợt MB/MN, server trả thêm dữ liệu miền kia (`other`, `other_mien`), cùng ngày chốt tồn với đợt, không khoá theo CSH. Màn hình tách các cột Kho DA, Ký gửi, Kho GU, Đi đường, Tổng tồn, %SD, TB tháng TH, TB tháng KH, MoI, Gợi ý thành 2 cột con "Miền Bắc" / "Miền Nam"; cột của miền đợt được tô nổi.
 4. "Phê duyệt nhanh" ở màn Quản lý (`approveSession`): chép `sl_duyet ← sl_dat` và chuyển bước.
 5. "Từ chối" (bắt buộc lý do): đợt về `DRAFT` cho AM sửa, gửi email `REJECT`.
 6. Cho phép xác nhận khi SL = 0 nếu có ghi chú.
@@ -331,6 +331,7 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
   - Nhóm SP chưa có bộ nào gán dòng thì không có cấp Dòng.
 - Stat cards 1 dòng, cập nhật theo bộ lọc. Ngày tồn kho hiển thị dạng tag.
 - Thẻ nhóm SP (mặc định gập): SKU, Tổng tồn, Hệ số tồn kho TC (= Số tháng đặt + Safety stock của nhóm), SL yêu cầu, SL PM duyệt, SL đặt hàng.
+- Cột tồn: Kho DA, Ký gửi, Kho GU, Đi đường, Tổng tồn (màn hình và Excel).
 - Bảng SKU × chỉ số, không có cột số thứ tự; 3 cột trái (Mã Bravo, Mã NCC, Tên hàng) đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên.
 - Không hiện cột Safety stock, Số tháng đặt, Leadtime, Hệ số tồn kho TC (hệ số nằm trên thẻ nhóm).
 - Excel xuất từ màn hình: không có STT, Safety stock, Số tháng đặt, Leadtime; có cột "Hệ số tồn kho TC (tháng)" ngay sau Tổng tồn.
@@ -503,7 +504,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 
 **B10. Chủ sở hữu ĐKLH** (hằng số `CSH_MIENS = {MN}`, `CSH_GROUPS = {khớp uoc, nsk arthrex}`):
 - Đợt có miền + nhóm thuộc phạm vi phải chọn CSH hợp lệ.
-- Với các nhóm này, Tồn kho (DA), Vét thầu (GU), Tổng tồn và Gợi ý tính theo lô của CSH đó. Mã không có lô của CSH thì tồn = 0 nhưng vẫn hiện để đặt hàng.
+- Với các nhóm này, Kho DA, Kho GU, Tổng tồn và Gợi ý tính theo lô của CSH đó. Mã không có lô của CSH thì tồn = 0 nhưng vẫn hiện để đặt hàng.
 - Ký gửi và đi đường không có CSH, giữ nguyên.
 
 **B11. Phạm vi**: AM theo miền + BU; PM theo scope; mọi role theo `users.nhom_san_pham` nếu có. Server chặn cả đọc và ghi; frontend hiển thị chỉ đọc khi không có action.
@@ -757,8 +758,8 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 
 | UI | Nguồn |
 |---|---|
-| Tồn kho (DA) / Vét thầu (GU) | `stock_agg` (theo CSH: `stock_csh_agg`) |
-| Hàng KTV/BV (ký gửi) / Hàng đi đường | `stock_agg` từ `logistics_input` |
+| Kho DA / Kho GU | `stock_agg` (theo CSH: `stock_csh_agg`) |
+| Ký gửi (hàng KTV/BV) / Đi đường | `stock_agg` từ `logistics_input` |
 | Tổng tồn | `stock_agg.tong_ton` |
 | TB tháng TH, TB tháng KH, SL TH FY, %SD | `app_order.usage_indicators` |
 

@@ -2425,7 +2425,7 @@ async function generateExportLink(supa: SupabaseClient, session: any, event: str
   const { rows } = await buildExportData(supa, session.session_id);
   if (!rows.length) return "";
   const header = ["Mã Bravo", "Mã NCC", "Tên hàng", "Nhóm hàng", "Phân loại", "Chủ sở hữu ĐKLH",
-    "Tồn kho", "Tổng tồn", "SL yêu cầu", "SL PM duyệt", "SL đặt hàng", "DM", "PO",
+    "Kho DA", "Tổng tồn", "SL yêu cầu", "SL PM duyệt", "SL đặt hàng", "DM", "PO",
     "Ghi chú yêu cầu", "Ghi chú PM duyệt", "Ghi chú đặt hàng"];
   const aoa = [header, ...rows.map((r: any) => [
     r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu,

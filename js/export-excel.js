@@ -58,7 +58,7 @@ async function exportCatalogToExcel() {
     if (!rows || !rows.length) { toast('Chưa có dữ liệu để xuất', 'error'); return; }
     const XLSX = await loadSheetJS();
     const header = ['Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
-      'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
+      'Kho DA','Ký gửi','Kho GU','Đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
       '% SD','TB tháng TH','TB KH','MoI (tháng)','Gợi ý'];
     const aoa = [withBo(header, BO_HEADER)];
@@ -94,8 +94,8 @@ async function exportCatalogToExcel() {
 // Số miền đợt lấy từ dòng xuất (server), số miền còn lại lấy từ dòng trên màn (r.other).
 const MIEN_LABEL = { MB: 'Miền Bắc', MN: 'Miền Nam' };
 const SPLIT_EXPORT = [
-  ['Tồn kho (DA)', 'ton_kho', 11], ['Hàng ký gửi', 'hang_ktv_bv', 11], ['Vét thầu (GU)', 'hang_vet_thau', 12],
-  ['Hàng đi đường', 'hang_di_duong', 12], ['Tổng tồn', 'tong_ton', 10],
+  ['Kho DA', 'ton_kho', 11], ['Ký gửi', 'hang_ktv_bv', 11], ['Kho GU', 'hang_vet_thau', 12],
+  ['Đi đường', 'hang_di_duong', 12], ['Tổng tồn', 'tong_ton', 10],
 ];
 const SPLIT_EXPORT_2 = [['% SD', 'ty_le_sd_pct', 8], ['TB tháng TH', 'tb_th', 13], ['TB KH', 'tb_kh_3_thang', 10]];
 function regionExportCols(sessMien) {
@@ -132,7 +132,7 @@ async function exportSessionToExcel(session) {
       return;
     }
     const header = ['Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
-      'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
+      'Kho DA','Ký gửi','Kho GU','Đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
       '% SD','TB tháng TH','TB KH','MoI (tháng)','Gợi ý',
       'SL yêu cầu','SL PM duyệt','SL đặt hàng','DM','PO',
