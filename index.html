@@ -206,24 +206,19 @@
     <div id="catalogFilterBar" class="hidden px-3 sm:px-6 py-2 border-t border-slate-100 flex items-center gap-2.5 flex-wrap">
       <span class="text-[11px] uppercase tracking-wide text-slate-500 font-semibold pl-1">Vật tư được đặt hàng</span>
       <div class="w-px h-5 bg-slate-200 mx-1 hidden sm:block"></div>
-      <select id="catBU" class="ctl-select" aria-label="Lọc theo BU"><option value="">Tất cả BU</option></select>
-      <div id="catGrpWrap" class="relative">
-        <button type="button" id="catGrpBtn" class="ctl-select cursor-pointer flex items-center justify-between gap-2" style="min-width:190px;max-width:260px" aria-haspopup="true" aria-expanded="false">
-          <span id="catGrpLabel" class="truncate">Tất cả nhóm sản phẩm</span>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="text-slate-500 shrink-0" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <div id="catGrpMenu" role="menu" class="hidden absolute left-0 top-full z-30 mt-1 w-72 max-h-80 overflow-auto bg-white border border-slate-200 rounded-md shadow-lg p-1"></div>
-      </div>
-      <label class="flex items-center gap-1.5 text-[12px] text-slate-600">
-        <input type="checkbox" id="catOnlySel" class="rounded"/> Chỉ hiện đã chọn
-      </label>
       <input id="catSearch" placeholder="Tìm mã, code NCC, tên hàng…" aria-label="Tìm kiếm vật tư"
              class="px-3 py-1.5 text-[13px] border border-slate-200 rounded-md w-full sm:w-64 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"/>
-      <button id="catSelectAll" class="ctl-btn">Chọn tất cả (đang lọc)</button>
-      <button id="catUnselectAll" class="ctl-btn">Bỏ chọn (đang lọc)</button>
+      <div id="catStSeg" role="group" aria-label="Lọc theo trạng thái" class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+        <button type="button" data-cat-st="all" class="cat-st-btn px-3 py-1 text-[12px] rounded font-medium active" aria-pressed="true">Tất cả</button>
+        <button type="button" data-cat-st="on" class="cat-st-btn px-3 py-1 text-[12px] rounded font-medium" aria-pressed="false">Đang đặt</button>
+        <button type="button" data-cat-st="off" class="cat-st-btn px-3 py-1 text-[12px] rounded font-medium" aria-pressed="false">Chưa đặt</button>
+        <button type="button" data-cat-st="dirty" class="cat-st-btn px-3 py-1 text-[12px] rounded font-medium" aria-pressed="false">Chưa lưu</button>
+      </div>
+      <button id="catExpandAll" type="button" class="ctl-btn">Mở tất cả</button>
       <div class="flex-1"></div>
       <span id="catCounter" role="status" class="text-[12px] text-slate-500"></span>
-      <button id="catSave" class="ctl-btn ctl-btn-primary" disabled>Lưu thay đổi</button>
+      <button id="catSelectAll" type="button" class="ctl-btn" title="Bật đặt hàng cho mọi vật tư đang lọc">Đặt hết (đang lọc)</button>
+      <button id="catUnselectAll" type="button" class="ctl-btn" title="Tắt đặt hàng cho mọi vật tư đang lọc">Bỏ hết (đang lọc)</button>
     </div>
 
     <div id="auditFilterBar" class="hidden px-3 sm:px-6 py-2 border-t border-slate-100 flex items-center gap-2.5 flex-wrap">
@@ -466,8 +461,18 @@
 </template>
 
 <template id="tpl-catalog">
-  <div class="px-3 sm:px-6 pt-4">
-    <div id="catalogHost"></div>
+  <div class="px-3 sm:px-6 pt-4 pb-4">
+    <div id="catPmBar" class="hidden mb-3"></div>
+    <div class="flex flex-col lg:flex-row gap-3 lg:gap-4 items-stretch lg:items-start">
+      <aside id="catTree" class="hidden cat-tree" aria-label="Lọc theo BU và nhóm sản phẩm"></aside>
+      <div class="flex-1 min-w-0"><div id="catalogHost"></div></div>
+    </div>
+    <div id="catSaveBar" class="cfg-savebar hidden mt-3" role="region" aria-label="Lưu danh mục đặt hàng">
+      <span class="text-[13px] text-slate-700"><strong id="catDirtyCount">0</strong> thay đổi chưa lưu</span>
+      <div class="flex-1"></div>
+      <button id="catUndo" type="button" class="ctl-btn">Hoàn tác</button>
+      <button id="catSave" type="button" class="ctl-btn ctl-btn-primary">Lưu thay đổi</button>
+    </div>
   </div>
 </template>
 

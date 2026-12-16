@@ -250,12 +250,23 @@ function bindNav() {
     if (a.dataset.need === 'catalog' && !okCatalog) a.style.display = 'none';
     if (a.dataset.need === 'config' && !canViewConfig()) a.style.display = 'none';
 
-    a.addEventListener('click', e => {
+    a.addEventListener('click', async e => {
       e.preventDefault();
       if (a.dataset.need === 'approver' && !okApprover) return;
       if (a.dataset.need === 'admin' && state.user.role !== 'ADMIN') return;
       if (a.dataset.need === 'catalog' && !okCatalog) return;
       if (a.dataset.need === 'config' && !canViewConfig()) return;
+      // Rời (hoặc tải lại) tab Danh mục khi còn thay đổi chưa lưu -> hỏi trước.
+      const catDirty = state.view === 'catalog' ? (state.catalogDirty?.size || 0) : 0;
+      if (catDirty) {
+        const ok = await askConfirm({
+          title: 'Rời Danh mục đặt hàng?',
+          message: `Còn ${catDirty} thay đổi chưa lưu. Rời tab sẽ bỏ các thay đổi này.`,
+          okLabel: 'Rời tab', danger: true,
+        });
+        if (!ok) return;
+        state.catalogDirty = new Map();
+      }
       $$('.nav-tab').forEach(x => {
         x.classList.remove('active');
         x.setAttribute('aria-current', 'false');

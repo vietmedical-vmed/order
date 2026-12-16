@@ -14,9 +14,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helv
 .scroll-area::-webkit-scrollbar-track { background: transparent; }
 
 /* Mien toggle */
-.mmien-btn, .rmien-btn, .view-btn { color: #4b4f56; transition: all 0.15s; }
-.mmien-btn:hover, .rmien-btn:hover, .view-btn:hover { background: #fff; }
-.mmien-btn.active, .rmien-btn.active, .view-btn.active { background: #fff; color: #0c5dc7; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+.mmien-btn, .rmien-btn, .view-btn, .cat-st-btn { color: #4b4f56; transition: all 0.15s; }
+.mmien-btn:hover, .rmien-btn:hover, .view-btn:hover, .cat-st-btn:hover { background: #fff; }
+.mmien-btn.active, .rmien-btn.active, .view-btn.active, .cat-st-btn.active { background: #fff; color: #0c5dc7; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
 
 /* Tab con trong màn Cấu hình */
 .cfg-tab { padding: 6px 14px; font-size: 13px; font-weight: 500; color: #4b4f56; border-radius: 4px; background: none; border: none; cursor: pointer; white-space: nowrap; transition: all 0.15s; }
@@ -26,6 +26,56 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helv
 /* Thanh lưu dính đáy — chỉ hiện khi có thay đổi chưa lưu */
 .cfg-savebar { position: sticky; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; background: #fff; border: 1px solid #fcd34d; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,0.12); }
 .cfg-savebar.hidden { display: none; }
+
+/* Danh mục đặt hàng: cây phạm vi (Admin), chip nhóm (PM), dòng cha Sản phẩm, công tắc, nút mức độ */
+.cat-tree { width: 100%; max-height: 40vh; overflow: auto; background: #fff; border: 1px solid #dadde1; border-radius: 8px; padding: 6px; }
+@media (min-width: 1024px) { .cat-tree { width: 260px; flex-shrink: 0; position: sticky; top: 12px; max-height: calc(100vh - 230px); } }
+.cat-tree.hidden { display: none; }
+.cat-tree-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #65676b; font-weight: 600; padding: 4px 8px 6px; }
+.cat-tree-item { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px; font-size: 12.5px; color: #3a3b3c; }
+.cat-tree-item:hover { background: #f0f2f5; }
+.cat-tree-item.active { background: #e7f3ff; color: #0c5dc7; font-weight: 600; }
+.cat-tree-item.cat-tree-bu { font-weight: 600; margin-top: 8px; }
+.cat-tree-item.cat-tree-grp { padding-left: 22px; }
+.cat-tree-item:focus-visible, .cat-chip:focus-visible { outline: 2px solid #1877f2; outline-offset: -2px; }
+.cat-tree-count { margin-left: auto; flex-shrink: 0; font-size: 11px; font-weight: 400; color: #65676b; font-variant-numeric: tabular-nums; }
+.cat-tree-item.active .cat-tree-count { color: #0c5dc7; }
+.cat-dot { width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; flex-shrink: 0; }
+.cat-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border: 1px solid #dadde1; border-radius: 999px; background: #fff; font-size: 12px; color: #3a3b3c; }
+.cat-chip:hover { background: #f0f2f5; }
+.cat-chip.active { background: #e7f3ff; border-color: #7aa7fb; color: #0c5dc7; font-weight: 600; }
+.cat-chip-count { font-size: 11px; font-weight: 400; color: #65676b; font-variant-numeric: tabular-nums; }
+.cat-chip.active .cat-chip-count { color: #0c5dc7; }
+.cat-scroll { max-height: calc(100vh - 230px); }
+.dt tbody tr.cat-grp td { background: #f0f2f5; padding: 7px 10px; cursor: pointer; border-bottom: 1px solid #dadde1; }
+.dt tbody tr.cat-grp:hover td { background: #e4e6eb; }
+.dt tbody tr.cat-grp:focus-visible { outline: none; }
+.dt tbody tr.cat-grp:focus-visible td { box-shadow: inset 0 0 0 2px #1877f2; }
+.cat-chev { flex-shrink: 0; color: #65676b; transition: transform 0.15s; }
+tr.cat-grp.collapsed .cat-chev { transform: rotate(-90deg); }
+.cat-grp-chk { flex-shrink: 0; cursor: pointer; }
+.cat-prog { width: 64px; height: 5px; flex-shrink: 0; background: #dadde1; border-radius: 3px; overflow: hidden; }
+.cat-prog > div { height: 100%; background: #1877f2; border-radius: 3px; }
+.cat-grp-count { width: 52px; flex-shrink: 0; font-size: 11px; color: #4b4f56; font-variant-numeric: tabular-nums; }
+.cat-badge-dirty { flex-shrink: 0; white-space: nowrap; font-size: 11px; font-weight: 600; color: #b45309; background: #fef3c7; padding: 1px 7px; border-radius: 4px; }
+.cat-badge-dirty.hidden { display: none; }
+.cat-grp-muc { flex-shrink: 0; width: 124px; padding: 3px 6px; font-size: 12px; font-weight: 400; }
+.dt tbody tr.cat-row td { padding: 6px 8px; }
+.dt tbody tr.cat-row.cat-off td:not(:first-child) { opacity: 0.55; }
+.dt tbody tr.cat-row.dirty td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+.cat-switch { position: relative; display: inline-block; width: 32px; height: 18px; border-radius: 999px; background: #ccd0d5; vertical-align: middle; cursor: pointer; transition: background 0.15s; }
+.cat-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: left 0.15s; }
+.cat-switch.on { background: #1877f2; }
+.cat-switch.on::after { left: 16px; }
+.cat-switch:focus-visible, .cat-pill:focus-visible { outline: 2px solid #1877f2; outline-offset: 2px; }
+.cat-muc { display: inline-flex; gap: 4px; }
+.cat-pill { padding: 2px 9px; border: 1px solid #dadde1; border-radius: 999px; background: #fff; font-size: 11px; color: #65676b; white-space: nowrap; cursor: pointer; }
+.cat-pill:hover { background: #f0f2f5; }
+.cat-pill-hay.on { background: #dcfce7; border-color: #86efac; color: #15803d; font-weight: 600; }
+.cat-pill-it.on { background: #fef3c7; border-color: #fcd34d; color: #b45309; font-weight: 600; }
+.cat-pill-hiem.on { background: #e4e6eb; border-color: #8a8d91; color: #3a3b3c; font-weight: 600; }
+.cat-tag { display: inline-block; margin: 1px 3px 1px 0; padding: 1px 6px; border-radius: 4px; background: #f0f2f5; font-size: 11px; color: #4b4f56; }
+.cat-hl { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
 .cfg-changed { background: #fffbeb !important; border-color: #f59e0b !important; }
 .cfg-invalid { border-color: #e41e3f !important; background: #fdecee !important; }
 

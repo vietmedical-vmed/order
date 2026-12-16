@@ -241,9 +241,11 @@ DRAFT ──────────► SUBMITTED ◄─────────
 7. **Ngày đặt hàng** = ngày điền PO đầu tiên (`min(order_session_po.tao_luc)`).
 
 **F6. Danh mục đặt hàng (Admin / Manager / PM)**
-1. Lọc theo BU và nhiều nhóm sản phẩm. SKU nhóm theo Sản phẩm (dòng cha gập/mở), nhóm sắp xếp ABC tiếng Việt.
-2. Sửa `dat_hang` (bật/tắt), `muc_do_sd` ("Hay sử dụng" / "Ít sử dụng" / "Hiếm khi sử dụng"). PM chỉ thấy và sửa SKU trong scope. Safety stock cấu hình theo nhóm sản phẩm ở tab Cấu hình.
-3. Lưu (`saveCatalog`): gom patch giống nhau, UPDATE theo lô 200 SKU.
+1. Phạm vi lọc: Admin / Manager dùng cây BU > Nhóm SP ở cột trái; PM dùng hàng chip các nhóm mình phụ trách kèm dòng tóm tắt. Mỗi mục hiện số SKU đang đặt / tổng và chấm cam khi có thay đổi chưa lưu.
+2. Thanh lọc: tìm theo mã Bravo / code NCC / tên hàng / sản phẩm (tô sáng chữ khớp); trạng thái Tất cả / Đang đặt / Chưa đặt / Chưa lưu; Mở / Gập tất cả; Đặt hết / Bỏ hết vật tư đang lọc.
+3. SKU nhóm theo Sản phẩm (dòng cha gập/mở, ABC tiếng Việt). Dòng cha có checkbox đặt cả sản phẩm, thanh tiến độ, số chưa lưu và "Gán mức độ…" cho cả sản phẩm. Chỉ vẽ dòng con của nhóm đang mở; đang tìm kiếm hoặc lọc còn ≤ 80 dòng thì tự mở hết.
+4. Sửa `dat_hang` bằng công tắc, `muc_do_sd` bằng 3 nút Hay / Ít / Hiếm ("Hay sử dụng" / "Ít sử dụng" / "Hiếm khi sử dụng"; bấm lại nút đang chọn để bỏ). PM chỉ thấy và sửa SKU trong scope. Safety stock cấu hình theo nhóm sản phẩm ở tab Cấu hình.
+5. Thanh lưu dính đáy (số thay đổi, Hoàn tác, Lưu). Rời tab khi còn thay đổi chưa lưu phải xác nhận. Lưu (`saveCatalog`): gom patch giống nhau, UPDATE theo lô 200 SKU.
 
 **F7. Cấu hình hệ thống (Admin; PM giới hạn)** — 3 tab con, mỗi tab có thanh lưu dính đáy. PM chỉ thấy tab Công thức gợi ý, chỉ thấy nhóm trong scope, chỉ sửa Số tháng đặt và Safety stock của nhóm; mặc định chỉ xem. Server (`saveConfig`) giữ nguyên mọi giá trị khác khi PM lưu.
 1. **Công thức gợi ý**: `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `safety_stock_default` (mặc định 1 tháng) + override theo nhóm sản phẩm (`k1`, `k2`, leadtime, số tháng đặt, Safety stock theo tháng; trống = dùng mặc định). Lưu (`saveConfig`) cập nhật `app_config.goi_y` và thêm 1 dòng `order_config_log`.
