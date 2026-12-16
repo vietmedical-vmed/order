@@ -2052,6 +2052,9 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     }));
   },
 
+  // Báo cáo đặt hàng theo năm tài chính (T4 → T3, giờ VN). Trả SL đặt hàng (sl_dat_hang của đợt
+  // APPROVED/COMPLETED/CLOSED) theo SKU × 12 tháng, kèm đơn giá để tính giá trị, chi tiết theo đợt
+  // (panel vật tư + chia miền), và tổng theo tháng của năm trước (so cùng kỳ).
   async loadOrderReport(supa, u, [filter]) {
     filter = filter || {};
     const products = await fetchProducts(supa);
@@ -2068,38 +2071,54 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     const visFilter = makeVisibleFilter(u.role, grants);
     if (visFilter) filtered = filtered.filter(visFilter);
 
-    const maBravos = filtered.map((p: any) => p.ma_bravo);
-    if (!maBravos.length) return { rows: [], months: [] };
+    // ngay_mo -> { fy: năm bắt đầu năm tài chính, mi: chỉ số tháng 0..11 (T4 = 0) } theo giờ VN.
+    const fyOf = (iso: string) => {
+      const d = new Date(+new Date(iso) + 7 * 3600e3);
+      if (isNaN(+d)) return null;
+      const m = d.getUTCMonth() + 1, y = d.getUTCFullYear();
+      return { fy: m >= 4 ? y : y - 1, mi: (m + 8) % 12 };
+    };
+    const nowFy = fyOf(new Date().toISOString())!.fy;
+    const fy = Number(filter.fy) || nowFy;
+    const empty = { fy, fys: [fy], sessions: [], rows: [], prev: { q: Array(12).fill(0), v: Array(12).fill(0) } };
 
-    // Lấy sessions APPROVED/COMPLETED/CLOSED, lọc miền + BU nếu cần
+    const maBravos = filtered.map((p: any) => p.ma_bravo);
+    if (!maBravos.length) return empty;
+
+    // Đợt đã duyệt, lọc miền + BU (bảng đợt nhỏ: đọc hết rồi chia năm ở đây).
     let sq = supa.schema("app_order").from("order_sessions")
       .select("session_id, ten_dot, mien, bu, ngay_mo, trang_thai")
       .in("trang_thai", ["APPROVED", "COMPLETED", "CLOSED"]);
     if (filter.mien && filter.mien !== "ALL") sq = sq.eq("mien", filter.mien);
     const reportBu = toBuCode(await loadBuDict(supa), filter.bu);
     if (reportBu && reportBu !== "all") sq = sq.eq("bu", reportBu);
-    const { data: sessions } = await sq;
-    if (!sessions || !sessions.length) return { rows: [], months: [] };
+    const { data: sessions, error: sErr } = await sq;
+    if (sErr) throw new Error(sErr.message);
 
-    // Map session_id -> tháng (1-12 theo ngay_mo)
-    const sessMonth: Record<string, number> = {};
-    const sessMien: Record<string, string> = {};
-    for (const s of sessions) {
-      const d = new Date(s.ngay_mo);
-      sessMonth[s.session_id] = d.getMonth() + 1;
-      sessMien[s.session_id] = s.mien || "";
+    const fySet = new Set<number>([nowFy]);
+    const cur: Record<string, any> = {};   // session_id -> đợt năm đang xem
+    const prevMi: Record<string, number> = {}; // session_id -> tháng (năm trước)
+    for (const s of sessions || []) {
+      const f = s.ngay_mo ? fyOf(s.ngay_mo) : null;
+      if (!f) continue;
+      fySet.add(f.fy);
+      if (f.fy === fy) cur[s.session_id] = { id: s.session_id, ten_dot: s.ten_dot || "", mien: s.mien || "", bu: s.bu || "", ngay_mo: s.ngay_mo, trang_thai: s.trang_thai, mi: f.mi };
+      else if (f.fy === fy - 1) prevMi[s.session_id] = f.mi;
     }
-    const sessionIds = sessions.map((s: any) => s.session_id);
+    const fys = [...fySet].sort((a, b) => b - a);
+    const ids = [...Object.keys(cur), ...Object.keys(prevMi)];
+    if (!ids.length) return { ...empty, fys };
 
-    // Lấy order_items cho các sessions đã lọc, phân trang
+    // order_items có SL > 0 của các đợt trên, phân trang
     const PAGE = 1000;
     const allItems: any[] = [];
-    for (let i = 0; i < sessionIds.length; i += 10) {
-      const batch = sessionIds.slice(i, i + 10);
+    for (let i = 0; i < ids.length; i += 20) {
+      const batch = ids.slice(i, i + 20);
       for (let from = 0; ; from += PAGE) {
         const { data, error } = await supa.schema("app_order").from("order_items")
           .select("session_id, ma_bravo, sl_dat_hang")
           .in("session_id", batch)
+          .gt("sl_dat_hang", 0)
           .range(from, from + PAGE - 1);
         if (error) throw new Error(error.message);
         const rows = data || [];
@@ -2108,46 +2127,52 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       }
     }
 
-    // Aggregate: ma_bravo -> { month -> tổng sl_dat_hang }
-    const agg: Record<string, Record<number, number>> = {};
-    const maBravoSet = new Set(maBravos);
-    for (const it of allItems) {
-      if (!maBravoSet.has(it.ma_bravo)) continue;
-      const sl = Number(it.sl_dat_hang || 0);
-      if (!sl) continue;
-      const month = sessMonth[it.session_id];
-      if (!month) continue;
-      if (!agg[it.ma_bravo]) agg[it.ma_bravo] = {};
-      agg[it.ma_bravo][month] = (agg[it.ma_bravo][month] || 0) + sl;
-    }
-
-    // Build output rows: chỉ vật tư có ít nhất 1 tháng có SL
     const pMap: Record<string, any> = {};
     for (const p of filtered) pMap[p.ma_bravo] = p;
 
-    const months = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
-    const rows = Object.keys(agg).map((mb) => {
-      const p = pMap[mb];
-      if (!p) return null;
-      const mData = agg[mb];
-      let tong = 0;
-      const byMonth: Record<number, number> = {};
-      for (const m of months) {
-        byMonth[m] = mData[m] || 0;
-        tong += byMonth[m];
+    const agg: Record<string, any> = {};
+    const prev = { q: Array(12).fill(0), v: Array(12).fill(0) };
+    const usedSess = new Set<string>();
+    for (const it of allItems) {
+      const p = pMap[it.ma_bravo];
+      if (!p) continue;
+      const sl = Number(it.sl_dat_hang || 0);
+      if (!sl) continue;
+      const s = cur[it.session_id];
+      if (!s) {
+        const mi = prevMi[it.session_id];
+        if (mi == null) continue;
+        prev.q[mi] += sl;
+        prev.v[mi] += sl * (p.gia || 0);
+        continue;
       }
-      return {
-        ma_bravo: mb, code_ncc: p.code_ncc, ten_hang: p.ten_hang_hoa,
-        nhom_san_pham: p.nhom_san_pham, tong, ...byMonth,
-      };
-    }).filter(Boolean);
+      usedSess.add(s.id);
+      let r = agg[it.ma_bravo];
+      if (!r) {
+        r = agg[it.ma_bravo] = {
+          ma_bravo: it.ma_bravo, code_ncc: p.code_ncc, ten_hang: p.ten_hang_hoa,
+          nhom_san_pham: p.nhom_san_pham || "", bu: p.bu || "", gia: p.gia || 0,
+          q: Array(12).fill(0), by: [] as [string, number][],
+        };
+      }
+      r.q[s.mi] += sl;
+      r.by.push([s.id, sl]);
+    }
 
-    // Sort theo code_ncc A-Z
+    // Giữ thêm khoá cũ (tong, 1..12) để bản frontend cũ đang mở vẫn đọc được.
+    const MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+    const rows = Object.values(agg).map((r: any) => {
+      MONTHS.forEach((m, i) => { r[m] = r.q[i]; });
+      r.tong = r.q.reduce((a: number, b: number) => a + b, 0);
+      return r;
+    });
     rows.sort((a: any, b: any) =>
       (a.code_ncc || "").localeCompare(b.code_ncc || "", "vi") ||
       (a.ma_bravo || "").localeCompare(b.ma_bravo || "", "vi"));
+    const outSessions = Object.values(cur).filter((s: any) => usedSess.has(s.id))
+      .sort((a: any, b: any) => +new Date(a.ngay_mo) - +new Date(b.ngay_mo));
 
-    return { rows, months };
+    return { fy, fys, sessions: outSessions, rows, prev };
   },
 
   async resolveAuditMeta(supa) {

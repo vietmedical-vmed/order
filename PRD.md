@@ -354,7 +354,12 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 
 **M4. Danh mục đặt hàng** — xem F6. Header bảng dính khi cuộn.
 
-**M5. Báo cáo đặt hàng** — ma trận SKU × tháng theo năm tài chính (tháng 4 → tháng 3), giá trị = Σ `sl_dat_hang` của đợt `APPROVED` / `COMPLETED`. Lọc miền, BU, nhiều nhóm SP, tìm kiếm. Chỉ hiện SKU có SL. Header dính. Xuất Excel.
+**M5. Báo cáo đặt hàng** — theo năm tài chính (tháng 4 → tháng 3, giờ VN theo `ngay_mo` của đợt), giá trị = Σ `sl_dat_hang` của đợt `APPROVED` / `COMPLETED` / `CLOSED`. Lọc năm tài chính, BU, nhiều nhóm SP, miền, tìm kiếm; nút chuyển Số lượng / Giá trị (giá trị = SL × `don_gia_thau_moi`, bảng hiện triệu đồng).
+- 4 thẻ KPI: tổng giá trị, tổng SL (kèm % so cùng kỳ năm trước, cùng số tháng đã qua; ẩn khi đang tìm kiếm), số vật tư / nhóm SP / đợt, tháng đặt nhiều nhất.
+- Biểu đồ cột theo tháng chia Miền Bắc / Miền Nam; thẻ top 6 nhóm SP (bấm để nhảy tới nhóm trong bảng).
+- Bảng nhóm SP × 12 tháng (gộp theo quý): dòng nhóm có tổng phụ, thu/mở từng nhóm hoặc tất cả, vật tư sắp theo tổng giảm dần, ô tô đậm theo độ lớn trong dòng, tháng chưa tới làm mờ, header và dòng Tổng cộng dính.
+- Bấm vật tư: panel bên phải liệt kê các đợt đã đặt (tên đợt, miền, trạng thái, ngày mở, SL), tổng SL, giá trị, đơn giá, chia miền.
+- Xuất Excel 2 sheet (Số lượng, Giá trị) có dòng tổng nhóm và tổng cộng.
 
 **M6. Kiểm chứng gợi ý (Admin)** — chọn dải mốc T; server (RPC `backtest_goi_y`) tính lại chỉ số chỉ bằng dữ liệu có trước T, kèm SL thực tế T…T+17. Client áp hệ số + cửa sổ:
 - Dự báo = `(k1·TB TH + k2·TB KH) × N`, so với Thực tế = Σ SL các tháng `T+lt … T+lt+N−1`.

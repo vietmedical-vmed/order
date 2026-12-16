@@ -237,6 +237,7 @@
 
     <div id="reportFilterBar" class="hidden px-3 sm:px-6 py-2 border-t border-slate-100 flex items-center gap-2.5 flex-wrap">
       <span class="text-[11px] uppercase tracking-wide text-slate-500 font-semibold pl-1">Lọc</span>
+      <select id="rptFY" class="ctl-select" aria-label="Năm tài chính (T4 → T3)" title="Năm tài chính: tháng 4 → tháng 3 năm sau"></select>
       <select id="rptBU" class="ctl-select" aria-label="Lọc theo BU"><option value="ALL">Tất cả BU</option></select>
       <div id="rptGrpWrap" class="relative">
         <button type="button" id="rptGrpBtn" class="ctl-select cursor-pointer flex items-center justify-between gap-2" style="min-width:170px" aria-haspopup="true" aria-expanded="false">
@@ -250,6 +251,10 @@
         <button data-rmien="MB" class="rmien-btn px-3 py-1 text-[12px] rounded font-medium" aria-pressed="false">Miền Bắc</button>
         <button data-rmien="MN" class="rmien-btn px-3 py-1 text-[12px] rounded font-medium" aria-pressed="false">Miền Nam</button>
       </div>
+      <div id="rptUnitSeg" role="group" aria-label="Đơn vị hiển thị" class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5">
+        <button data-runit="qty" class="runit-btn px-3 py-1 text-[12px] rounded font-medium active" aria-pressed="true">Số lượng</button>
+        <button data-runit="val" class="runit-btn px-3 py-1 text-[12px] rounded font-medium" aria-pressed="false">Giá trị</button>
+      </div>
       <div class="flex-1"></div>
       <button id="rptExport" class="ctl-btn" type="button">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -259,7 +264,7 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">
           <path d="m21 21-4.34-4.34"/><path d="M11 17a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z"/>
         </svg>
-        <input id="rptSearch" placeholder="Tìm mã Bravo, mã NCC…" aria-label="Tìm kiếm báo cáo"
+        <input id="rptSearch" placeholder="Tìm mã Bravo, mã NCC, tên…" aria-label="Tìm kiếm báo cáo"
                class="pl-8 pr-3 py-1.5 text-[13px] border border-slate-200 rounded-md w-full sm:w-64 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"/>
       </div>
     </div>
