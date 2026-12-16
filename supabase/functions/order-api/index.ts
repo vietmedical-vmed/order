@@ -1200,7 +1200,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         if (isNaN(n) || n < 0) throw new Error(`Leadtime của nhóm "${g}" phải >= 0`);
         e.leadtime_thang = n;
       }
-      // Safety stock (số tháng tồn an toàn) của nhóm — trống = 0.
+      // Safety stock (số tháng tồn an toàn) của nhóm — trống = dùng safety_stock_default.
       if (raw.safety_stock !== undefined && raw.safety_stock !== null && raw.safety_stock !== "") {
         const n = Number(raw.safety_stock);
         if (isNaN(n) || n < 0) throw new Error(`Safety stock của nhóm "${g}" phải >= 0`);

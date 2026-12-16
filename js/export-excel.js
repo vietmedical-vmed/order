@@ -20,6 +20,11 @@ export function loadSheetJS() {
 }
 
 const pctInt = v => Math.round(Number(v) || 0);
+// Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (số tháng của nhóm SP) — như thẻ nhóm trên màn.
+const stdMonths = r => {
+  const n = Number(r.so_thang_dat || 0);
+  return n > 0 ? n + Number(r.safety_stock || 0) : '';
+};
 const moi = r => {
   const th = Number(r.tb_th || 0);
   return th > 0 ? Math.floor(Number(r.ton_kho || 0) / th) : '';
@@ -40,7 +45,7 @@ function catalogRowsForExport() {
 // Có dữ liệu bộ thì chèn 2 cột sau "Phân loại": Khối (khối hiển thị) + Bộ vật tư (mọi bộ chứa SP).
 const BO_HEADER = ['Khối', 'Bộ vật tư'];
 const BO_COLS = [{ wch: 30 }, { wch: 30 }];
-const withBo = (arr, extra) => (state.boMap ? [...arr.slice(0, 6), ...extra, ...arr.slice(6)] : arr);
+const withBo = (arr, extra) => (state.boMap ? [...arr.slice(0, 5), ...extra, ...arr.slice(5)] : arr);
 // Thành phần: dòng xuất đợt lấy từ server; thiếu (edge function cũ) thì tra dòng trên màn.
 const thanhPhanOf = r => r.thanh_phan || ((state.rowIndex && state.rowIndex.get(r.ma_bravo)) || {}).thanh_phan || '';
 
@@ -52,26 +57,25 @@ async function exportCatalogToExcel() {
     const rows = catalogRowsForExport();
     if (!rows || !rows.length) { toast('Chưa có dữ liệu để xuất', 'error'); return; }
     const XLSX = await loadSheetJS();
-    const header = ['STT','Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
-      'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn',
+    const header = ['Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
+      'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
-      '% SD','TB tháng TH','TB KH','Safety stock (tháng)','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý'];
+      '% SD','TB tháng TH','TB KH','MoI (tháng)','Gợi ý'];
     const aoa = [withBo(header, BO_HEADER)];
-    orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }, i) => {
+    orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }) => {
       aoa.push(withBo([
-        i + 1, r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
-        num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton),
+        r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
+        num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton), stdMonths(r),
         num0(r.sl_th_fy24), num0(r.sl_th_fy25), num0(r.sl_th_fy26_ytd),
-        pctInt(r.ty_le_sd_pct), num0(r.tb_th), num0(r.tb_kh_3_thang), num0(r.safety_stock), moi(r),
-        num0(r.so_thang_dat), num0(r.leadtime_thang), num0(r.goi_y_dat),
+        pctInt(r.ty_le_sd_pct), num0(r.tb_th), num0(r.tb_kh_3_thang), moi(r), num0(r.goi_y_dat),
       ], [khoi, bosOf(r.phan_loai).join(', ')]));
     });
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = withBo([
-      { wch: 5 }, { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
-      { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 },
+      { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
+      { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
       { wch: 12 }, { wch: 12 }, { wch: 14 },
-      { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 13 }, { wch: 9 },
+      { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 9 },
     ], BO_COLS);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Bảng thông tin');
@@ -127,30 +131,29 @@ async function exportSessionToExcel(session) {
       exportSessionByRegion(XLSX, data, sess, rows);
       return;
     }
-    const header = ['STT','Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
-      'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn',
+    const header = ['Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
+      'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
-      '% SD','TB tháng TH','TB KH','Safety stock (tháng)','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý',
+      '% SD','TB tháng TH','TB KH','MoI (tháng)','Gợi ý',
       'SL yêu cầu','SL PM duyệt','SL đặt hàng','DM','PO',
       'Ghi chú yêu cầu','Ghi chú PM duyệt','Ghi chú đặt hàng'];
     const aoa = [withBo(header, BO_HEADER)];
-    orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }, i) => {
+    orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }) => {
       aoa.push(withBo([
-        i + 1, r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
-        num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton),
+        r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
+        num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton), stdMonths(r),
         num0(r.sl_th_fy24), num0(r.sl_th_fy25), num0(r.sl_th_fy26_ytd),
-        pctInt(r.ty_le_sd_pct), num0(r.tb_th), num0(r.tb_kh_3_thang), num0(r.safety_stock), moi(r),
-        num0(r.so_thang_dat), num0(r.leadtime_thang), num0(r.goi_y_dat),
+        pctInt(r.ty_le_sd_pct), num0(r.tb_th), num0(r.tb_kh_3_thang), moi(r), num0(r.goi_y_dat),
         num0(r.sl_yeu_cau), num0(r.sl_pm_duyet), num0(r.sl_dat_hang), r.de_nghi_mua_hang || '', r.po || '',
         r.ghi_chu_dat || '', r.ghi_chu_duyet || '', r.ghi_chu_dat_hang || '',
       ], [khoi, bosOf(r.phan_loai).join(', ')]));
     });
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = withBo([
-      { wch: 5 }, { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
-      { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 },
+      { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
+      { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
       { wch: 12 }, { wch: 12 }, { wch: 14 },
-      { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 13 }, { wch: 9 },
+      { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 9 },
       { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
       { wch: 24 }, { wch: 24 }, { wch: 24 },
     ], BO_COLS);
@@ -171,17 +174,15 @@ async function exportSessionToExcel(session) {
 function exportSessionByRegion(XLSX, data, sess, rows) {
   const { stock, usage, goiY } = regionExportCols(sess.mien);
   const cols = [
-    { h: 'STT', wch: 5, v: (r, i) => i + 1 },
     { h: 'Mã Bravo', wch: 14, v: r => r.ma_bravo }, { h: 'Mã NCC', wch: 14, v: r => r.code_ncc },
     { h: 'Tên hàng', wch: 34, v: r => r.ten_hang }, { h: 'Nhóm hàng', wch: 18, v: r => r.nhom_hang },
     { h: 'Phân loại', wch: 18, v: r => r.phan_loai },
     { h: 'Chủ sở hữu ĐKLH', wch: 18, v: r => r.chu_so_huu || '' }, { h: 'Mức độ SD', wch: 14, v: r => r.muc_do_sd || '' },
     ...stock,
+    { h: 'Hệ số tồn kho TC (tháng)', wch: 14, v: r => stdMonths(r) },
     { h: 'SL TH FY24', wch: 12, v: r => num0(r.sl_th_fy24) }, { h: 'SL TH FY25', wch: 12, v: r => num0(r.sl_th_fy25) },
     { h: 'SL TH FY26 YTD', wch: 14, v: r => num0(r.sl_th_fy26_ytd) },
     ...usage,
-    { h: 'Safety stock (tháng)', wch: 11, v: r => num0(r.safety_stock) }, { h: 'Số tháng đặt', wch: 11, v: r => num0(r.so_thang_dat) },
-    { h: 'Leadtime (tháng)', wch: 13, v: r => num0(r.leadtime_thang) },
     ...goiY,
     { h: 'SL yêu cầu', wch: 11, v: r => num0(r.sl_yeu_cau) }, { h: 'SL PM duyệt', wch: 12, v: r => num0(r.sl_pm_duyet) },
     { h: 'SL đặt hàng', wch: 12, v: r => num0(r.sl_dat_hang) },
@@ -190,8 +191,8 @@ function exportSessionByRegion(XLSX, data, sess, rows) {
     { h: 'Ghi chú đặt hàng', wch: 24, v: r => r.ghi_chu_dat_hang || '' },
   ];
   const aoa = [withBo(cols.map(c => c.h), BO_HEADER)];
-  orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }, i) => {
-    aoa.push(withBo(cols.map(c => c.v(r, i)), [khoi, bosOf(r.phan_loai).join(', ')]));
+  orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }) => {
+    aoa.push(withBo(cols.map(c => c.v(r)), [khoi, bosOf(r.phan_loai).join(', ')]));
   });
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = withBo(cols.map(c => ({ wch: c.wch })), BO_COLS);

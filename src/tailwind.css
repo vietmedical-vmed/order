@@ -188,7 +188,7 @@ table.dt[style*="table-layout: fixed"] thead th,
 .dt tbody tr.pl-child.hidden { display: none; }
 
 /* Dòng tiêu đề khối bộ vật tư / Dùng chung / thành phần (chế độ "Theo bộ").
-   Prefix .group-body + 2 class để thắng rule nền/sticky của 4 cột đông cứng (td:nth-child(-n+4)).
+   Prefix .group-body + 2 class để thắng rule nền/sticky của 3 cột đông cứng (td:nth-child(-n+3)).
    Ô gộp cả dòng KHÔNG sticky; nhãn bên trong sticky để luôn thấy khi cuộn ngang. */
 .group-body .dt tbody tr.sec-row td { position: static; cursor: pointer; padding: 7px 10px; border-top: 1px solid #ccd0d5; z-index: auto; }
 .group-body .dt tbody tr.sec-row .sec-label { position: sticky; left: 10px; display: inline-block; }
@@ -233,16 +233,16 @@ table.dt[style*="table-layout: fixed"] thead th,
 .kh-toggle.on { background: #e7f0fd; }
 .kh-toggle-sub { font-size: 9.5px; font-weight: 500; text-transform: none; color: #4b4f56; }
 
-/* ===== Đông cứng 4 cột đầu (#, Mã Bravo, Mã NCC, Tên hàng) — chỉ bảng đặt hàng ===== */
+/* ===== Đông cứng 3 cột đầu (Mã Bravo, Mã NCC, Tên hàng) — chỉ bảng đặt hàng ===== */
 /* border-collapse của .dt là 'separate' nên position:sticky hoạt động chuẩn. */
-.group-body .dt thead tr:first-child th:nth-child(-n+4),
-.group-body .dt tbody td:nth-child(-n+4) {
+.group-body .dt thead tr:first-child th:nth-child(-n+3),
+.group-body .dt tbody td:nth-child(-n+3) {
   position: sticky;
 }
 /* Clone floating thead: container overflow:hidden cuộn ngang bằng translateX, nên KHÔNG dùng
    sticky (sticky ngang không giữ trong overflow:hidden). Ghim cột đông cứng bằng transform:
    bảng clone dịch -sx, từng ô đông cứng dịch lại +sx => đứng yên ở mép trái. */
-.floating-thead-container thead tr:first-child th:nth-child(-n+4) {
+.floating-thead-container thead tr:first-child th:nth-child(-n+3) {
   position: relative;
   left: auto !important;
   transform: translateX(var(--sx, 0px));
@@ -254,26 +254,23 @@ table.dt[style*="table-layout: fixed"] thead th,
 .floating-thead-container thead tr:first-child th:nth-child(1) { left: var(--l1, 0px); }
 .group-body .dt thead tr:first-child th:nth-child(2),
 .group-body .dt tbody td:nth-child(2),
-.floating-thead-container thead tr:first-child th:nth-child(2) { left: var(--l2, 42px); }
+.floating-thead-container thead tr:first-child th:nth-child(2) { left: var(--l2, 130px); }
 .group-body .dt thead tr:first-child th:nth-child(3),
 .group-body .dt tbody td:nth-child(3),
-.floating-thead-container thead tr:first-child th:nth-child(3) { left: var(--l3, 172px); }
-.group-body .dt thead tr:first-child th:nth-child(4),
-.group-body .dt tbody td:nth-child(4),
-.floating-thead-container thead tr:first-child th:nth-child(4) { left: var(--l4, 272px); }
+.floating-thead-container thead tr:first-child th:nth-child(3) { left: var(--l3, 230px); }
 /* z-index: cột đông cứng phải > cột cuộn ở MỌI ngữ cảnh.
    Clone thead cũng mang class .dt nên ô cột cuộn thừa hưởng z-index:10 từ ".dt thead th";
    ô cột đông cứng của clone vì thế PHẢI cao hơn 10, nếu không cột cuộn sẽ đè lên khi cuộn ngang. */
-.group-body .dt tbody td:nth-child(-n+4) { z-index: 5; }
-.group-body .dt thead tr:first-child th:nth-child(-n+4) { z-index: 20; }
-.floating-thead-container thead tr:first-child th:nth-child(-n+4) { z-index: 30; }
+.group-body .dt tbody td:nth-child(-n+3) { z-index: 5; }
+.group-body .dt thead tr:first-child th:nth-child(-n+3) { z-index: 20; }
+.floating-thead-container thead tr:first-child th:nth-child(-n+3) { z-index: 30; }
 /* Nền cột đông cứng phải khớp trạng thái từng dòng (nếu trong suốt sẽ lộ nội dung cuộn phía sau) */
-.group-body .dt tbody td:nth-child(-n+4) { background: #fff; }
-.group-body .dt tbody tr:hover td:nth-child(-n+4) { background: #f0f2f5; }
-.group-body .dt tbody tr.dirty td:nth-child(-n+4) { background: #fffbeb; }
-.group-body .dt tbody tr.dirty:hover td:nth-child(-n+4) { background: #fef3c7; }
-.group-body .dt tbody tr.pl-parent td:nth-child(-n+4) { background: #dadde1; }
-.group-body .dt tbody tr.pl-parent:hover td:nth-child(-n+4) { background: #ccd0d5; }
+.group-body .dt tbody td:nth-child(-n+3) { background: #fff; }
+.group-body .dt tbody tr:hover td:nth-child(-n+3) { background: #f0f2f5; }
+.group-body .dt tbody tr.dirty td:nth-child(-n+3) { background: #fffbeb; }
+.group-body .dt tbody tr.dirty:hover td:nth-child(-n+3) { background: #fef3c7; }
+.group-body .dt tbody tr.pl-parent td:nth-child(-n+3) { background: #dadde1; }
+.group-body .dt tbody tr.pl-parent:hover td:nth-child(-n+3) { background: #ccd0d5; }
 /* Đường phân cách mép phải khối cột đông cứng */
 .group-body .dt thead tr:first-child th:nth-child(4),
 .group-body .dt tbody td:nth-child(4),

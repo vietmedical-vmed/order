@@ -330,9 +330,10 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
   - Mọi khối mặc định gập; tự mở khi đang tìm kiếm hoặc lọc. Khối con giữ trạng thái gập khi khối cha đóng rồi mở lại.
   - Nhóm SP chưa có bộ nào gán dòng thì không có cấp Dòng.
 - Stat cards 1 dòng, cập nhật theo bộ lọc. Ngày tồn kho hiển thị dạng tag.
-- Thẻ nhóm SP (mặc định gập): SKU, Tổng tồn, SL yêu cầu, SL PM duyệt, SL đặt hàng.
-- Bảng SKU × chỉ số, cột trái đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên; Safety stock hiện "X tháng" (số của nhóm sản phẩm).
-- Không hiện cột Safety stock, Số tháng đặt, Leadtime. Cột "Hệ số tồn kho TC" (= Số tháng đặt + Safety stock) đứng ngay sau MoI.
+- Thẻ nhóm SP (mặc định gập): SKU, Tổng tồn, Hệ số tồn kho TC (= Số tháng đặt + Safety stock của nhóm), SL yêu cầu, SL PM duyệt, SL đặt hàng.
+- Bảng SKU × chỉ số, không có cột số thứ tự; 3 cột trái (Mã Bravo, Mã NCC, Tên hàng) đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên.
+- Không hiện cột Safety stock, Số tháng đặt, Leadtime, Hệ số tồn kho TC (hệ số nằm trên thẻ nhóm).
+- Excel xuất từ màn hình: không có STT, Safety stock, Số tháng đặt, Leadtime; có cột "Hệ số tồn kho TC (tháng)" ngay sau Tổng tồn.
 - Ô MoI so với hệ số tồn kho tiêu chuẩn: MoI lớn hơn = thừa hàng, tô cam; MoI nhỏ hơn = thiếu hàng, tô đỏ.
 - Tooltip công thức cho Tổng tồn, %SD, TB tháng TH, TB tháng KH, Gợi ý.
 - Ô nhập theo bước (AM: `sl_dat`; PM: `sl_duyet`; Manager: `sl_dat_hang`; CTTM Manager: `sl_duyet`; Admin: cả 3).
