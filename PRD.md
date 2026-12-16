@@ -48,8 +48,8 @@
 Sản phẩm hiện tại hỗ trợ:
 - Nhiều **BU** (CH&CS, CTTM & CTUT, THNS & CSVT…). Mỗi đợt gắn 1 BU, 1 miền (MB/MN), một hoặc nhiều nhóm sản phẩm, và (khi bắt buộc) 1 chủ sở hữu ĐKLH.
 - Luồng duyệt: **AM đề xuất → PM duyệt → Manager phê duyệt → Mua hàng nhập PO → Hoàn thành**. BU CTTM: Manager duyệt gộp thay PM.
-- Gợi ý số lượng đặt: `(k1·TB tháng TH + k2·TB tháng KH) × số tháng đặt + Safety stock − Tổng tồn`, tính ở mức sản phẩm rồi phân bổ về SKU theo `%SD`.
-- Cấu hình danh mục (bật/tắt đặt hàng, safety stock, mức độ sử dụng) và cấu hình công thức (mặc định + override theo nhóm sản phẩm, có lịch sử phiên bản).
+- Gợi ý số lượng đặt: `(k1·TB tháng TH + k2·TB tháng KH) × (số tháng đặt + Safety stock) − Tổng tồn`, tính ở mức sản phẩm rồi phân bổ về SKU theo `%SD`. Safety stock là số tháng, cấu hình theo nhóm sản phẩm.
+- Cấu hình danh mục (bật/tắt đặt hàng, mức độ sử dụng) và cấu hình công thức (mặc định + override theo nhóm sản phẩm gồm cả Safety stock, có lịch sử phiên bản).
 - Email thông báo tự động theo từng bước, kèm link mở đợt và link tải Excel.
 - Báo cáo đặt hàng theo tháng; công cụ kiểm chứng (backtest) công thức gợi ý.
 - Nhật ký (audit log) mọi thao tác.
@@ -90,7 +90,7 @@ Trước đây quy trình đặt hàng chạy trên Google Sheets + Apps Script:
 
 **G1. Luồng đặt hàng số hoá đầu — cuối.** Từ AM tạo đề xuất tới Mua hàng nhập PO và hoàn thành đợt, tất cả trong app.
 
-**G2. Danh mục dùng chung.** Tên / giá / NCC / phân loại SKU chỉ ở `shared.dm_vat_tu`. BU và miền chỉ ở từ điển `shared.dm_bu` / `shared.dm_mien`. App giữ thêm thuộc tính đặt hàng (`dat_hang`, `muc_do_sd`, `safety_stock`) trên chính `dm_vat_tu`.
+**G2. Danh mục dùng chung.** Tên / giá / NCC / phân loại SKU chỉ ở `shared.dm_vat_tu`. BU và miền chỉ ở từ điển `shared.dm_bu` / `shared.dm_mien`. App giữ thêm thuộc tính đặt hàng (`dat_hang`, `muc_do_sd`) trên chính `dm_vat_tu`. Cột `dm_vat_tu.safety_stock` không còn dùng trong app order (app khác vẫn đọc nên giữ cột).
 
 **G3. Phân quyền theo phạm vi.** AM theo miền + BU. PM theo `scope` (nhóm sản phẩm phụ trách). Mọi role có thể bị giới hạn thêm theo `users.nhom_san_pham`. Server chặn cả đọc và ghi ngoài phạm vi.
 
@@ -242,11 +242,11 @@ DRAFT ──────────► SUBMITTED ◄─────────
 
 **F6. Danh mục đặt hàng (Admin / Manager / PM)**
 1. Lọc theo BU và nhiều nhóm sản phẩm. SKU nhóm theo Sản phẩm (dòng cha gập/mở), nhóm sắp xếp ABC tiếng Việt.
-2. Sửa `dat_hang` (bật/tắt), `muc_do_sd` ("Hay sử dụng" / "Ít sử dụng" / "Hiếm khi sử dụng"), `safety_stock` (số nguyên ≥ 0). PM chỉ thấy và sửa SKU trong scope.
+2. Sửa `dat_hang` (bật/tắt), `muc_do_sd` ("Hay sử dụng" / "Ít sử dụng" / "Hiếm khi sử dụng"). PM chỉ thấy và sửa SKU trong scope. Safety stock cấu hình theo nhóm sản phẩm ở tab Cấu hình.
 3. Lưu (`saveCatalog`): gom patch giống nhau, UPDATE theo lô 200 SKU.
 
 **F7. Cấu hình hệ thống (Admin)** — 3 tab con, mỗi tab có thanh lưu dính đáy:
-1. **Công thức gợi ý**: `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default` + override theo nhóm sản phẩm. Lưu (`saveConfig`) cập nhật `app_config.goi_y` và thêm 1 dòng `order_config_log`.
+1. **Công thức gợi ý**: `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default` + override theo nhóm sản phẩm (`k1`, `k2`, leadtime, số tháng đặt, Safety stock theo tháng; trống = 0). Lưu (`saveConfig`) cập nhật `app_config.goi_y` và thêm 1 dòng `order_config_log`.
 2. **Email thông báo**: danh sách user, sửa email nhận (`shared.users.email`, nhiều email ngăn bằng `,` hoặc `;`).
 3. **Dữ liệu & chỉ số**: thông tin lần tính cache gần nhất và nút "Tính lại chỉ số" (`refreshIndicators` → RPC `refresh_usage_indicators`).
 
@@ -331,7 +331,8 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
   - Nhóm SP chưa có bộ nào gán dòng thì không có cấp Dòng.
 - Stat cards 1 dòng, cập nhật theo bộ lọc. Ngày tồn kho hiển thị dạng tag.
 - Thẻ nhóm SP (mặc định gập): SKU, Tổng tồn, SL yêu cầu, SL PM duyệt, SL đặt hàng.
-- Bảng SKU × chỉ số, cột trái đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên; Safety stock hiện "X tháng".
+- Bảng SKU × chỉ số, cột trái đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên; Safety stock hiện "X tháng" (số của nhóm sản phẩm).
+- Ô MoI so với hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock: MoI lớn hơn = thừa hàng, tô cam; MoI nhỏ hơn = thiếu hàng, tô đỏ.
 - Tooltip công thức cho Tổng tồn, %SD, TB tháng TH, TB tháng KH, Gợi ý.
 - Ô nhập theo bước (AM: `sl_dat`; PM: `sl_duyet`; Manager: `sl_dat_hang`; CTTM Manager: `sl_duyet`; Admin: cả 3).
 - Cột số căn giữa dưới tiêu đề; cột Mã / Tên không bị co; header nổi luôn khớp độ rộng cột.
@@ -352,7 +353,7 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 
 **M6. Kiểm chứng gợi ý (Admin)** — chọn dải mốc T; server (RPC `backtest_goi_y`) tính lại chỉ số chỉ bằng dữ liệu có trước T, kèm SL thực tế T…T+17. Client áp hệ số + cửa sổ:
 - Dự báo = `(k1·TB TH + k2·TB KH) × N`, so với Thực tế = Σ SL các tháng `T+lt … T+lt+N−1`.
-- Gợi ý = `max(0, Dự báo + Safety − Tồn tại T)`; Tồn cuối = `Tồn + Gợi ý − Σ thực tế` (< 0 = hết hàng).
+- Gợi ý = `max(0, Dự báo + Safety − Tồn tại T)`, Safety = `(k1·TB TH + k2·TB KH) × Safety stock (tháng) của nhóm`; Tồn cuối = `Tồn + Gợi ý − Σ thực tế` (< 0 = hết hàng).
 - Chỉ số tổng hợp WAPE; dò lưới k1/k2 (bước 0,1) tìm cặp WAPE thấp nhất. Lọc BU / nhóm / miền. Xuất Excel.
 
 **M7. Cấu hình hệ thống (Admin)** — xem F7.
@@ -512,8 +513,9 @@ tb_th         = SL TH / số tháng có phát sinh trong cửa sổ
                 nguồn:  mã CH&CS → app_order.sv; mã BU khác → app_sale.hoa_don_bovattu
 tb_kh_3_thang = TB kế hoạch (sale_target) trong cửa sổ lệch leadtime; SKU thuộc bộ cộng theo bộ
 tong_ton      = Σ (DA + KG + đi đường − vét thầu) các SKU của sản phẩm
-safety_stock  = Σ safety_stock các SKU của sản phẩm
-goi_y_sp      = max(0, (k1·tb_th + k2·tb_kh_3_thang) × so_thang_dat + safety_stock − tong_ton)
+safety_stock  = số tháng tồn an toàn của nhóm sản phẩm (app_config.goi_y.groups.<nhóm>.safety_stock, trống = 0)
+he_so_ton_tc  = so_thang_dat + safety_stock          (hệ số tồn kho tiêu chuẩn, so với MoI)
+goi_y_sp      = max(0, (k1·tb_th + k2·tb_kh_3_thang) × he_so_ton_tc − tong_ton)
 goi_y_dat     = round(goi_y_sp × ty_le_sd_pct / 100)
 ```
 `%SD` luôn tính trên cửa sổ 12 tháng. SL TH FY24 / FY25 / FY26 YTD luôn từ `sv`. Mặc định `k1 = 0,8`, `k2 = 0,2`, số tháng đặt = 3, leadtime = 3.
@@ -639,7 +641,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 - Tỷ lệ email gửi thành công (`shared.notifications.status = 'sent'`) ≥ 99%.
 
 **Chất lượng dữ liệu & gợi ý**
-- SKU có `%SD` ≥ 95%; SKU có `safety_stock` ≥ 90%.
+- SKU có `%SD` ≥ 95%; nhóm sản phẩm có cấu hình Safety stock ≥ 90%.
 - WAPE của công thức gợi ý trên tab Kiểm chứng giảm theo thời gian.
 - Số lần Admin ghi đè (`ADMIN_SAVE`) giảm về 0.
 
@@ -708,7 +710,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 | **TB tháng TH** | Trung bình tháng thực hiện (6 tháng với mã "Hay sử dụng", 12 tháng với mã khác) |
 | **TB tháng KH** | Trung bình kế hoạch trong cửa sổ lệch leadtime (từ `sale_target`) |
 | **%SD** | Tỷ lệ SL của SKU trong sản phẩm (12 tháng) |
-| **Safety stock** | Tồn an toàn cấu hình theo SKU |
+| **Safety stock** | Số tháng tồn an toàn, cấu hình theo nhóm sản phẩm |
 | **Số tháng đặt / Leadtime** | Số tháng nhu cầu cần đặt / số tháng hàng về |
 | **Chủ sở hữu ĐKLH (CSH)** | Chủ sở hữu đăng ký lưu hành (xuất xứ) của lô hàng |
 | **DM** | Đề nghị mua hàng trên Bravo |
@@ -758,7 +760,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 | Tổng tồn | `stock_agg.tong_ton` |
 | TB tháng TH, TB tháng KH, SL TH FY, %SD | `app_order.usage_indicators` |
 
-**Cấu hình gợi ý** (`app_order.app_config.value`): `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `groups.<nhóm>.{k1, k2, so_thang_dat, leadtime_thang}`.
+**Cấu hình gợi ý** (`app_order.app_config.value`): `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `groups.<nhóm>.{k1, k2, so_thang_dat, leadtime_thang, safety_stock}`.
 
 **Nhật ký** (`app_order.audit_log`): `timestamp`, `username`, `action`, `session_id`, `detail`.
 

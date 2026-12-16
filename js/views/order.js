@@ -58,12 +58,22 @@ const moiOf = (x) => {
   return Math.floor(Number(x.ton_kho || 0) / th);
 };
 
-// Ô MoI: số nguyên + "tháng"; tô vàng khi tồn đủ dùng LÂU HƠN leadtime (lt = null -> không so).
-const moiCell = (moi, lt) => {
+// Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (số tháng của nhóm sản phẩm).
+const stdMonthsOf = (x) => {
+  const n = Number(x.so_thang_dat || 0);
+  return n > 0 ? n + Number(x.safety_stock || 0) : null;
+};
+
+// Ô MoI: số nguyên + "tháng", so với hệ số tồn kho tiêu chuẩn (std = null -> không so):
+// lớn hơn = thừa hàng -> tô cam; nhỏ hơn = thiếu hàng -> tô đỏ; bằng -> không tô.
+const moiCell = (moi, std) => {
   if (moi == null) return `<td class="c num text-slate-300">—</td>`;
-  const over = lt != null && lt !== '' && moi > Number(lt);
-  const cls = over ? 'bg-warning-100 text-warning-800 font-semibold' : 'text-slate-600';
-  const t = over ? ' title="Tồn kho đủ dùng lâu hơn Leadtime"' : '';
+  const over = std != null && moi > std;
+  const under = std != null && moi < std;
+  const cls = over ? 'bg-warning-100 text-warning-800 font-semibold'
+    : under ? 'bg-danger-100 text-danger-800 font-semibold' : 'text-slate-600';
+  const t = over ? ` title="Thừa hàng: MoI lớn hơn hệ số tồn kho tiêu chuẩn (${std} tháng)"`
+    : under ? ` title="Thiếu hàng: MoI nhỏ hơn hệ số tồn kho tiêu chuẩn (${std} tháng)"` : '';
   return `<td class="c num text-[11px] ${cls}"${t}>${moi} tháng</td>`;
 };
 
@@ -131,16 +141,17 @@ const BASE_COLUMNS = [
   },
   {
     key: 'safety_stock', label: 'Safety stock', cls: 'c', width: 90, sort: NUM,
-    cell: r => `<td class="c num text-slate-600 text-[11px]">${r.safety_stock ? `${Math.round(r.safety_stock)} tháng` : '—'}</td>`,
-    agg: a => `<td class="c num">${a.safety_stock ? `${Math.round(a.safety_stock)} tháng` : '—'}</td>`,
+    title: 'Safety stock = số tháng tồn an toàn, cấu hình theo nhóm sản phẩm (tab Cấu hình)',
+    cell: r => `<td class="c num text-slate-600 text-[11px]">${r.safety_stock ? `${r.safety_stock} tháng` : '—'}</td>`,
+    agg: a => `<td class="c num">${a.safety_stock ? `${a.safety_stock} tháng` : '—'}</td>`,
   },
   {
     // MoI (Month of Inventory) = Tồn kho DA / TB tháng TH — tồn hiện có đủ dùng mấy tháng.
-    // Dài hơn leadtime = hàng nằm kho lâu hơn thời gian cần để hàng mới về -> tô vàng.
+    // So với hệ số tồn kho tiêu chuẩn (Số tháng đặt + Safety stock): lớn hơn = thừa (cam), nhỏ hơn = thiếu (đỏ).
     key: 'moi', label: 'MoI', cls: 'c', width: 80, sort: NUM,
-    title: 'Month of Inventory = Tồn kho (DA) ÷ TB tháng TH — tồn hiện có đủ dùng bao nhiêu tháng (làm tròn xuống). Tô vàng khi dài hơn Leadtime.',
-    cell: r => moiCell(moiOf(r), r.leadtime_thang),
-    agg: a => moiCell(moiOf(a), null),   // dòng tổng: không có leadtime chung -> chỉ hiện số
+    title: 'Month of Inventory = Tồn kho (DA) ÷ TB tháng TH — tồn hiện có đủ dùng bao nhiêu tháng (làm tròn xuống). So với hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock: cam = lớn hơn (thừa hàng), đỏ = nhỏ hơn (thiếu hàng).',
+    cell: r => moiCell(moiOf(r), stdMonthsOf(r)),
+    agg: a => moiCell(moiOf(a), null),   // dòng tổng: có thể gộp nhiều nhóm -> chỉ hiện số
   },
   {
     key: 'so_thang_dat', label: 'Số tháng đặt', cls: 'c', width: 78, sort: NUM,
@@ -154,7 +165,7 @@ const BASE_COLUMNS = [
   },
   {
     key: 'goi_y_dat', label: 'Gợi ý', cls: 'c', width: 60, sort: NUM,
-    title: 'Gợi ý đặt = max(0, TB tháng KH × Số tháng đặt + Safety stock − Tổng tồn)',
+    title: 'Gợi ý đặt = max(0, (k1·TB tháng TH + k2·TB tháng KH) × (Số tháng đặt + Safety stock) − Tổng tồn)',
     cell: r => `<td class="c num"><span class="font-bold text-primary-700">${dash0(r.goi_y_dat)}</span></td>`,
     agg: a => `<td class="c num text-primary-700">${dash0(a.goi_y_dat)}</td>`,
   },
@@ -1161,7 +1172,8 @@ function plBlockHtml(pl, items, grp, opts = {}) {
     // TB KH ở mức san_pham (mọi mã bravo cùng phân loại chia sẻ 1 giá trị) -> KHÔNG cộng dồn,
     // lấy đúng giá trị đó (max phòng dòng lệch/0) để tổng phân loại không bị nhân số SKU.
     a.tb_kh_3_thang = Math.max(a.tb_kh_3_thang, Number(r.tb_kh_3_thang || 0));
-    a.safety_stock += Number(r.safety_stock || 0);
+    // Safety stock là số tháng của nhóm (không cộng dồn theo SKU) -> lấy max.
+    a.safety_stock = Math.max(a.safety_stock, Number(r.safety_stock || 0));
     a.goi_y_dat += Number(r.goi_y_dat || 0);
     a.sl_dat += qtyEffective(r, 'sl_dat');
     a.sl_duyet += qtyEffective(r, 'sl_duyet');

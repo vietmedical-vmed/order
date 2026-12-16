@@ -45,13 +45,15 @@ function opts() {
 }
 
 // Hệ số + cửa sổ áp cho 1 nhóm (khớp cfgForGroup ở order-api; leadtime làm tròn như sql/25).
+// ss = Safety stock (số tháng) của nhóm — luôn lấy theo cấu hình nhóm, kể cả chế độ tuỳ chỉnh k.
 function paramsFor(o, nhom) {
-  if (o.mode === 'custom' || !_cfg) return { k1: o.k1, k2: o.k2, lt: o.lt, n: o.n, khLt: o.lt, khN: o.n };
-  const g = (_cfg.groups && nhom && _cfg.groups[nhom]) || {};
+  const g = (_cfg && _cfg.groups && nhom && _cfg.groups[nhom]) || {};
+  const ss = Math.max(0, Number(g.safety_stock) || 0);
+  if (o.mode === 'custom' || !_cfg) return { k1: o.k1, k2: o.k2, lt: o.lt, n: o.n, khLt: o.lt, khN: o.n, ss };
   const n = Math.max(1, rnd(g.so_thang_dat ?? _cfg.so_thang_dat_default));
   const lt = Math.min(12, Math.max(0, rnd(g.leadtime_thang ?? _cfg.leadtime_thang_default)));
   return {
-    k1: g.k1 ?? _cfg.k1, k2: g.k2 ?? _cfg.k2, lt, n,
+    k1: g.k1 ?? _cfg.k1, k2: g.k2 ?? _cfg.k2, lt, n, ss,
     khLt: o.khGrp ? lt : defLt(), khN: o.khGrp ? n : defN(),
   };
 }
@@ -179,7 +181,8 @@ function evalRows(res, o) {
     const a = winSum(r.act, p.lt, p.n);
     const all = winSum(r.act, 0, p.lt + p.n);
     const ton = r.ton == null ? null : Number(r.ton);
-    const safety = Number(r.safety) || 0;
+    // Safety stock (tháng) × nhu cầu dự báo / tháng — khớp buildGoiY ở order-api.
+    const safety = (p.k1 * th + p.k2 * kh) * p.ss;
     const goiY = ton == null ? null : Math.max(0, Math.round(f + safety - ton));
     const end = (ton == null || all == null) ? null : ton + goiY - all;
     return { ...r, asof: res.asof, ...p, th, kh, f, a, all, ton, safety, goiY, end, err: a == null ? null : f - a,

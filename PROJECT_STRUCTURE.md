@@ -39,7 +39,7 @@ order/
 │       │                           #   lọc BU/miền/nhóm/SP/bộ/CSH, nhập SL, màn PM 2 miền
 │       ├── manage.js               # Quản lý đặt hàng: danh sách đợt theo tháng, duyệt/từ chối/hủy,
 │       │                           #   nhập PO, xuất Excel danh sách
-│       ├── catalog.js              # Danh mục đặt hàng: lọc BU + nhóm, dat_hang/muc_do_sd/safety_stock
+│       ├── catalog.js              # Danh mục đặt hàng: lọc BU + nhóm, dat_hang/muc_do_sd
 │       ├── report.js               # Báo cáo đặt hàng: SKU × tháng (năm tài chính T4 → T3)
 │       ├── backtest.js             # Kiểm chứng gợi ý (Admin): backtest công thức với SL thực tế
 │       ├── config.js               # Cấu hình hệ thống (Admin): công thức, email, dữ liệu & chỉ số
@@ -56,7 +56,7 @@ order/
 │   ├── 01_shared_catalog.sql       # Bảng dm_* dùng chung (IF NOT EXISTS)
 │   ├── 02_order_app.sql            # order_sessions/items, audit_log, stock, app_config…
 │   ├── 03_rpc_aggregates.sql       # usage_agg, stock_agg, session_stats
-│   ├── 04_add_safety_stock.sql     # Cột safety_stock
+│   ├── 04_add_safety_stock.sql     # Cột safety_stock (di sản, app order không còn dùng)
 │   ├── 05_config_log.sql           # order_config_log (lịch sử cấu hình gợi ý)
 │   ├── 05_rpc_usage_fy.sql         # usage_fy_agg (SL TH theo năm tài chính)
 │   ├── 06_password_v2_and_rate_limit.sql  # password_hash_v2 + bảng rate limit đăng nhập

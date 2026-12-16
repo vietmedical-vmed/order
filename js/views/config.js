@@ -181,7 +181,7 @@ function renderCfgGroups(list, groups) {
   const body = $('#cfgGroupBody');
   if (!body) return;
   if (!list.length) {
-    body.innerHTML = `<tr><td colspan="5" class="text-slate-500 text-center py-3 text-[12px]">Chưa có nhóm sản phẩm nào — tích chọn vật tư ở tab "Danh mục đặt hàng" trước.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="text-slate-500 text-center py-3 text-[12px]">Chưa có nhóm sản phẩm nào — tích chọn vật tư ở tab "Danh mục đặt hàng" trước.</td></tr>`;
     updateGroupCount();
     return;
   }
@@ -197,6 +197,7 @@ function renderCfgGroups(list, groups) {
     ${cell(g, 'k2', '0.05', '0', '2', 'k2 (TB KH)')}
     ${cell(g, 'leadtime_thang', '1', '0', '12', 'Leadtime')}
     ${cell(g, 'so_thang_dat', '1', '1', '12', 'Số tháng đặt')}
+    ${cell(g, 'safety_stock', '0.5', '0', '12', 'Safety stock (tháng)')}
   </tr>`).join('');
   $$('tr[data-cfg-grp]', body).forEach(markGroupRow);
   updateCfgGroupPlaceholders();
@@ -235,7 +236,8 @@ function updateGroupCount() {
 }
 
 function updateCfgGroupPlaceholders() {
-  const ph = { k1: $('#cfgK1').value, k2: $('#cfgK2').value, leadtime_thang: $('#cfgLeadtime').value, so_thang_dat: $('#cfgSoThangDat').value };
+  // Safety stock không có ô mặc định: nhóm để trống = 0 tháng.
+  const ph = { k1: $('#cfgK1').value, k2: $('#cfgK2').value, leadtime_thang: $('#cfgLeadtime').value, so_thang_dat: $('#cfgSoThangDat').value, safety_stock: '0' };
   $$('#cfgGroupBody .cfg-grp-input').forEach(inp => {
     inp.placeholder = ph[inp.dataset.k] !== '' ? ph[inp.dataset.k] : '—';
   });

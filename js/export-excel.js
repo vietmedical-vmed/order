@@ -55,7 +55,7 @@ async function exportCatalogToExcel() {
     const header = ['STT','Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
       'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
-      '% SD','TB tháng TH','TB KH','Safety stock','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý'];
+      '% SD','TB tháng TH','TB KH','Safety stock (tháng)','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý'];
     const aoa = [withBo(header, BO_HEADER)];
     orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }, i) => {
       aoa.push(withBo([
@@ -130,7 +130,7 @@ async function exportSessionToExcel(session) {
     const header = ['STT','Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
       'Tồn kho (DA)','Hàng ký gửi','Vét thầu (GU)','Hàng đi đường','Tổng tồn',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
-      '% SD','TB tháng TH','TB KH','Safety stock','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý',
+      '% SD','TB tháng TH','TB KH','Safety stock (tháng)','MoI (tháng)','Số tháng đặt','Leadtime (tháng)','Gợi ý',
       'SL yêu cầu','SL PM duyệt','SL đặt hàng','DM','PO',
       'Ghi chú yêu cầu','Ghi chú PM duyệt','Ghi chú đặt hàng'];
     const aoa = [withBo(header, BO_HEADER)];
@@ -180,7 +180,7 @@ function exportSessionByRegion(XLSX, data, sess, rows) {
     { h: 'SL TH FY24', wch: 12, v: r => num0(r.sl_th_fy24) }, { h: 'SL TH FY25', wch: 12, v: r => num0(r.sl_th_fy25) },
     { h: 'SL TH FY26 YTD', wch: 14, v: r => num0(r.sl_th_fy26_ytd) },
     ...usage,
-    { h: 'Safety stock', wch: 11, v: r => num0(r.safety_stock) }, { h: 'Số tháng đặt', wch: 11, v: r => num0(r.so_thang_dat) },
+    { h: 'Safety stock (tháng)', wch: 11, v: r => num0(r.safety_stock) }, { h: 'Số tháng đặt', wch: 11, v: r => num0(r.so_thang_dat) },
     { h: 'Leadtime (tháng)', wch: 13, v: r => num0(r.leadtime_thang) },
     ...goiY,
     { h: 'SL yêu cầu', wch: 11, v: r => num0(r.sl_yeu_cau) }, { h: 'SL PM duyệt', wch: 12, v: r => num0(r.sl_pm_duyet) },

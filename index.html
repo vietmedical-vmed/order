@@ -312,7 +312,8 @@
     <!-- ===== TAB 1: CÔNG THỨC GỢI Ý ===== -->
     <section id="cfgPaneFormula" role="tabpanel" class="cfg-pane space-y-4 max-w-5xl" data-cfg-pane="formula">
       <div class="bg-white rounded-lg border border-slate-200 px-4 py-3">
-        <code class="block bg-slate-50 border border-slate-200 px-3 py-2 rounded text-[12px] text-slate-800 overflow-x-auto">Gợi ý = (k1·TB tháng TH + k2·TB KH 3 tháng) × Số tháng đặt + Safety stock − Tổng tồn</code>
+        <code class="block bg-slate-50 border border-slate-200 px-3 py-2 rounded text-[12px] text-slate-800 overflow-x-auto">Gợi ý = (k1·TB tháng TH + k2·TB KH 3 tháng) × (Số tháng đặt + Safety stock) − Tổng tồn</code>
+        <p class="mt-2 text-[12px] text-slate-600 leading-relaxed">Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (tháng, cấu hình theo nhóm sản phẩm). Ở màn Chi tiết, ô MoI tô <span class="px-1 rounded bg-warning-100 text-warning-800 font-semibold">cam</span> khi MoI lớn hơn hệ số này (thừa hàng), tô <span class="px-1 rounded bg-danger-100 text-danger-800 font-semibold">đỏ</span> khi nhỏ hơn (thiếu hàng).</p>
         <details class="mt-2 text-[12px] text-slate-600">
           <summary class="cursor-pointer text-primary-700 font-medium select-none">Cách tính TB tháng TH</summary>
           <p class="mt-2 leading-relaxed">TB tháng TH = SL thực hiện chia cho <strong>số tháng có phát sinh</strong>, kết thúc ở tháng liền trước: mã "Hay sử dụng" lấy 6 tháng gần nhất; mã "Ít sử dụng", "Hiếm khi sử dụng" và chưa phân loại lấy 12 tháng gần nhất.</p>
@@ -380,6 +381,7 @@
               <th class="c" style="width:120px">k2 (TB KH)</th>
               <th class="c" style="width:120px">Leadtime (tháng)</th>
               <th class="c" style="width:120px">Số tháng đặt</th>
+              <th class="c" style="width:120px" title="Số tháng tồn an toàn. Trống = 0">Safety stock (tháng)</th>
             </tr></thead>
             <tbody id="cfgGroupBody"></tbody>
           </table>

@@ -151,7 +151,6 @@ function catEffective(r) {
   return {
     dat_hang: d.dat_hang !== undefined ? d.dat_hang : r.dat_hang,
     muc_do_sd: d.muc_do_sd !== undefined ? d.muc_do_sd : r.muc_do_sd,
-    safety_stock: d.safety_stock !== undefined ? d.safety_stock : (r.safety_stock ?? 0),
   };
 }
 
@@ -176,8 +175,7 @@ function markCatDirty(ma, field, value) {
   cur[field] = value;
   const effDat = cur.dat_hang !== undefined ? cur.dat_hang : r.dat_hang;
   const effMuc = cur.muc_do_sd !== undefined ? cur.muc_do_sd : r.muc_do_sd;
-  const effSafety = cur.safety_stock !== undefined ? cur.safety_stock : (r.safety_stock ?? 0);
-  if (effDat === r.dat_hang && effMuc === r.muc_do_sd && effSafety === (r.safety_stock ?? 0)) state.catalogDirty.delete(ma);
+  if (effDat === r.dat_hang && effMuc === r.muc_do_sd) state.catalogDirty.delete(ma);
   else state.catalogDirty.set(ma, cur);
 }
 
@@ -204,7 +202,6 @@ function catRowHtml(r) {
     <td class="c"><select class="ctl-select" data-cat-muc="${esc(r.ma_bravo)}" style="width:100%" aria-label="Mức độ sử dụng — ${esc(r.ma_bravo)}">
       ${MUC_DO_OPTS.map(o => `<option value="${esc(o)}" ${eff.muc_do_sd === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}
     </select></td>
-    <td class="c"><input type="number" class="qty-input" min="0" step="1" value="${eff.safety_stock ?? 0}" data-cat-safety="${esc(r.ma_bravo)}" style="width:100%" aria-label="Safety stock — ${esc(r.ma_bravo)}"/></td>
   </tr>`;
 }
 
@@ -244,13 +241,12 @@ function renderCatalogBody() {
     <th class="hidden lg:table-cell" style="width:130px">Phân loại 2</th>
     <th class="r hidden md:table-cell" style="width:110px">Đơn giá thầu</th>
     <th class="c" style="width:150px">Mức độ SD</th>
-    <th class="c" style="width:120px">Safety stock</th>
   </tr></thead>`;
 
   const bodyHtml = sortedSP.map(([sp, items]) => {
     const selected = items.filter(r => catEffective(r).dat_hang).length;
     return `<tr class="pl-parent" data-cat-sp-toggle="${esc(sp)}">
-      <td colspan="10" style="cursor:pointer">
+      <td colspan="9" style="cursor:pointer">
         <div class="flex items-center gap-2">
           <svg class="cat-chev text-slate-500 -rotate-90 transition-transform" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           <span class="font-semibold text-[13px] text-slate-800">${esc(sp)}</span>
@@ -303,20 +299,6 @@ function bindCatalogInputs() {
       updateCatHeader();
     }
   });
-  host.addEventListener('input', e => {
-    const inp = e.target.closest('input[data-cat-safety]');
-    if (!inp) return;
-    const ma = inp.dataset.catSafety;
-    let v = Math.floor(Number(inp.value));
-    if (!Number.isFinite(v) || v < 0) v = 0;
-    markCatDirty(ma, 'safety_stock', v);
-    inp.closest('tr').classList.toggle('dirty', state.catalogDirty.has(ma));
-    updateCatHeader();
-  });
-  // Chặn scroll-wheel đổi giá trị ngoài ý muốn (giống màn đặt hàng, xem 3.6).
-  host.addEventListener('wheel', e => {
-    if (e.target.matches('input[type=number]') && document.activeElement === e.target) e.target.blur();
-  }, { passive: true });
 }
 
 async function bulkSelectCatalog(value) {
@@ -340,7 +322,6 @@ async function saveCatalog() {
       if (r) {
         if (c.dat_hang !== undefined) r.dat_hang = c.dat_hang;
         if (c.muc_do_sd !== undefined) r.muc_do_sd = c.muc_do_sd;
-        if (c.safety_stock !== undefined) r.safety_stock = c.safety_stock;
       }
     });
     state.catalogDirty.clear();

@@ -30,7 +30,8 @@ Supabase Postgres
 
 Điểm chính:
 - **Danh mục đặt hàng** = `shared.dm_vat_tu WHERE dat_hang = true`. Cột riêng app (`dat_hang`,
-  `muc_do_sd`, `safety_stock`) nằm trên chính `dm_vat_tu`. `app_order.order_catalog` là di sản,
+  `muc_do_sd`) nằm trên chính `dm_vat_tu`. Safety stock (số tháng) cấu hình theo nhóm sản phẩm
+  trong `app_config.goi_y.groups`. `app_order.order_catalog` là di sản,
   không còn đọc.
 - **BU** khoá theo `bu_code` (`chcs`, `cttm`, `thnk`) trong từ điển `shared.dm_bu`. **Miền** khoá
   `MB / MT / MN` trong `shared.dm_mien`. FK / CHECK ở sql/16–17.

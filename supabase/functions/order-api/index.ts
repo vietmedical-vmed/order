@@ -132,7 +132,7 @@ function normalizeCfg(raw: any) {
     k2: hasNum(r0.k2) ? Number(r0.k2) : OLD_DEFAULT_K.k2,
   };
   const c = legacy ? migrateK(r0, oldBase) : r0;
-  // Override theo nhóm sản phẩm: { "<nhom_san_pham>": { k1,k2,so_thang_dat,leadtime_thang } }
+  // Override theo nhóm sản phẩm: { "<nhom_san_pham>": { k1,k2,so_thang_dat,leadtime_thang,safety_stock } }
   const groups: Record<string, any> = {};
   const gin = (c.groups && typeof c.groups === "object") ? c.groups : {};
   for (const [g, rg] of Object.entries(gin)) {
@@ -147,6 +147,9 @@ function normalizeCfg(raw: any) {
     }
     if (r.leadtime_thang !== undefined && r.leadtime_thang !== null && r.leadtime_thang !== "") {
       e.leadtime_thang = Number(r.leadtime_thang);   // offset cửa sổ TB KH theo nhóm (màn CH sau)
+    }
+    if (r.safety_stock !== undefined && r.safety_stock !== null && r.safety_stock !== "") {
+      e.safety_stock = Number(r.safety_stock);       // số THÁNG tồn an toàn của nhóm
     }
     if (Object.keys(e).length) groups[g] = e;
   }
@@ -240,10 +243,10 @@ async function audit(supa: SupabaseClient, username: string, action: string, sid
 
 // ---------- goi_y + row builder ----------
 function buildGoiY(cfg: any, tb_th: number, tb_kh_3_thang: number, safety_stock: number, so_thang_dat: number, tong_ton: number) {
-  // Gợi ý = (k1·TB tháng TH + k2·TB KH 3 tháng) × Số tháng đặt + Safety stock − Tổng tồn
-  // 2 số TB đều là SL trung bình/THÁNG ⇒ ×số tháng đặt = nhu cầu kỳ đặt; Safety stock cộng
-  // thẳng (không nhân số tháng), rồi trừ tồn hiện có.
-  const raw = (cfg.k1 * tb_th + cfg.k2 * tb_kh_3_thang) * so_thang_dat + safety_stock;
+  // Gợi ý = (k1·TB tháng TH + k2·TB KH 3 tháng) × (Số tháng đặt + Safety stock) − Tổng tồn
+  // 2 số TB đều là SL trung bình/THÁNG; Safety stock là số THÁNG tồn an toàn của nhóm sản phẩm
+  // ⇒ (số tháng đặt + safety stock) = hệ số tồn kho tiêu chuẩn, × nhu cầu tháng, rồi trừ tồn hiện có.
+  const raw = (cfg.k1 * tb_th + cfg.k2 * tb_kh_3_thang) * (so_thang_dat + safety_stock);
   return Math.max(0, Math.round(raw - tong_ton));
 }
 
@@ -255,6 +258,7 @@ function cfgForGroup(cfg: any, group: string) {
     k2: g.k2 ?? cfg.k2,
     so_thang_dat_default: g.so_thang_dat ?? cfg.so_thang_dat_default,
     leadtime_thang_default: g.leadtime_thang ?? cfg.leadtime_thang_default,
+    safety_stock: num(g.safety_stock),   // số tháng; nhóm chưa cấu hình = 0
   };
 }
 
@@ -529,7 +533,7 @@ async function fetchProducts(supa: SupabaseClient) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supa
       .schema("shared").from("dm_vat_tu")
-      .select("ma_bravo, ma_ncc, ten_vat_tu, nhom_san_pham, phan_loai_1, san_pham, phan_loai_2, muc_do_sd, safety_stock, don_gia_thau_moi")
+      .select("ma_bravo, ma_ncc, ten_vat_tu, nhom_san_pham, phan_loai_1, san_pham, phan_loai_2, muc_do_sd, don_gia_thau_moi")
       .eq("dat_hang", true)
       .order("ma_bravo", { ascending: true })
       .range(from, from + PAGE - 1);
@@ -552,7 +556,6 @@ async function fetchProducts(supa: SupabaseClient) {
       bu: bu?.label || "",
       bu_code: bu?.code || "",
       muc_do_sd: v.muc_do_sd || "",
-      safety_stock: num(v.safety_stock),
       don_vi: v.don_vi || "",
       gia: num(v.don_gia_thau_moi),
       leadtime_ngay: num(v.leadtime_ngay),
@@ -1155,6 +1158,12 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         if (isNaN(n) || n < 0) throw new Error(`Leadtime của nhóm "${g}" phải >= 0`);
         e.leadtime_thang = n;
       }
+      // Safety stock (số tháng tồn an toàn) của nhóm — trống = 0.
+      if (raw.safety_stock !== undefined && raw.safety_stock !== null && raw.safety_stock !== "") {
+        const n = Number(raw.safety_stock);
+        if (isNaN(n) || n < 0) throw new Error(`Safety stock của nhóm "${g}" phải >= 0`);
+        e.safety_stock = n;
+      }
       if (Object.keys(e).length) c.groups[g] = e;
     }
     await supa.schema("app_order").from("app_config").upsert({ key: "goi_y", value: c });
@@ -1224,7 +1233,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
   async listCatalog(supa, u) {
     if (u.role !== "ADMIN" && u.role !== "MANAGER" && u.role !== "PM") throw new Error("Chỉ Admin/Manager/PM được xem cấu hình danh mục");
-    const cols = "ma_bravo, ma_ncc, ten_vat_tu, nhom_san_pham, phan_loai_1, phan_loai_2, san_pham, don_gia_thau_moi, muc_do_sd, safety_stock, dat_hang";
+    const cols = "ma_bravo, ma_ncc, ten_vat_tu, nhom_san_pham, phan_loai_1, phan_loai_2, san_pham, don_gia_thau_moi, muc_do_sd, dat_hang";
     // PostgREST giới hạn mỗi request tối đa = Max rows (mặc định 1000) → phải phân trang
     // để lấy đủ toàn bộ dm_vat_tu (>2300 dòng). Order 2 cấp cho phân trang ổn định.
     const PAGE = 1000;
@@ -1256,7 +1265,6 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         bu_code: bu?.code || "",
         gia: num(v.don_gia_thau_moi),
         muc_do_sd: v.muc_do_sd || "",
-        safety_stock: num(v.safety_stock),
         dat_hang: v.dat_hang === true,
       };
     });
@@ -1308,11 +1316,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       const patch: any = {};
       if (typeof c.dat_hang === "boolean") patch.dat_hang = c.dat_hang;
       if (c.muc_do_sd !== undefined) patch.muc_do_sd = c.muc_do_sd || null;
-      if (c.safety_stock !== undefined) {
-        let sv = Math.floor(Number(c.safety_stock));
-        if (!Number.isFinite(sv) || sv < 0) sv = 0;
-        patch.safety_stock = sv;
-      }
+      // Safety stock không còn cấu hình theo vật tư: chuyển sang cấu hình theo nhóm sản phẩm (app_config.goi_y).
       if (Object.keys(patch).length === 0) continue;
       const key = JSON.stringify(patch);
       const g = groups.get(key) || { patch, mas: [] };
@@ -1518,23 +1522,23 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     //     tongTonOf(p) = tổng tồn dùng để trừ (mặc định: tổng tồn của mã; filter chủ sở hữu: tồn của CSH đó).
     //     indMap = chỉ số tiêu thụ dùng để tính (mặc định miền đợt; màn PM tính thêm cho miền còn lại).
     const spGoiYFor = (list: any[], tongTonOf: (p: any) => number, indMap: any = indicatorMap) => {
-      const spGy: Record<string, { th: number; ton: number; kh: number; safety: number; sothang: number; grp: string }> = {};
+      const spGy: Record<string, { th: number; ton: number; kh: number; sothang: number; grp: string }> = {};
       for (const p of list) {
         const spk = normKey(p.san_pham);
         if (!spk) continue;
         const ind = indMap[maKey(p.ma_bravo)] || {};
         const gcfg = cfgForGroup(cfg, p.nhom_san_pham);
-        const a = spGy[spk] || (spGy[spk] = { th: 0, ton: 0, kh: 0, safety: 0, sothang: 0, grp: p.nhom_san_pham });
+        const a = spGy[spk] || (spGy[spk] = { th: 0, ton: 0, kh: 0, sothang: 0, grp: p.nhom_san_pham });
         a.th += num(ind.tb_th);
         a.ton += tongTonOf(p);
-        a.safety += num(p.safety_stock);
         a.kh = num(ind.tb_kh_3_thang);
         a.sothang = Math.max(a.sothang, Number(p.so_thang_dat || gcfg.so_thang_dat_default));
       }
       const out: Record<string, number> = {};
       for (const spk of Object.keys(spGy)) {
         const a = spGy[spk];
-        out[spk] = buildGoiY(cfgForGroup(cfg, a.grp), a.th, a.kh, a.safety, a.sothang, a.ton);
+        const gc = cfgForGroup(cfg, a.grp);
+        out[spk] = buildGoiY(gc, a.th, a.kh, gc.safety_stock, a.sothang, a.ton);
       }
       return out;
     };
@@ -1595,7 +1599,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         nhom_hang: p.nhom_hang, phan_loai: p.phan_loai, nhom_san_pham: p.nhom_san_pham, bu: p.bu || "", bu_code: p.bu_code || "",
         thanh_phan: p.thanh_phan || "",
         muc_do_sd: p.muc_do_sd,
-        safety_stock: num(p.safety_stock),
+        safety_stock: gcfgRow.safety_stock,
         don_vi: p.don_vi || "", gia: num(p.gia), leadtime_ngay: num(p.leadtime_ngay),
         leadtime_thang,
         tb_kh_3_thang, so_thang_dat,
@@ -2328,17 +2332,17 @@ async function buildExportData(supa: SupabaseClient, sessionId: string) {
     const ind = indicatorMap[maKey(p.ma_bravo)] || {};
     const s = stockMap[maKey(p.ma_bravo)] || {};
     const gcfg = cfgForGroup(cfg, p.nhom_san_pham);
-    const a = spGyE[spk] || (spGyE[spk] = { th: 0, ton: 0, kh: 0, safety: 0, sothang: 0, grp: p.nhom_san_pham });
+    const a = spGyE[spk] || (spGyE[spk] = { th: 0, ton: 0, kh: 0, sothang: 0, grp: p.nhom_san_pham });
     a.th += num(ind.tb_th);
     a.ton += num(s.tong_ton);
-    a.safety += num(p.safety_stock);
     a.kh = num(ind.tb_kh_3_thang);
     a.sothang = Math.max(a.sothang, Number(p.so_thang_dat || gcfg.so_thang_dat_default));
   }
   const spGoiYE: Record<string, number> = {};
   for (const spk of Object.keys(spGyE)) {
     const a = spGyE[spk];
-    spGoiYE[spk] = buildGoiY(cfgForGroup(cfg, a.grp), a.th, a.kh, a.safety, a.sothang, a.ton);
+    const gc = cfgForGroup(cfg, a.grp);
+    spGoiYE[spk] = buildGoiY(gc, a.th, a.kh, gc.safety_stock, a.sothang, a.ton);
   }
 
   const dmVal = session.de_nghi_mua_hang || "", poVal = session.po || "";
@@ -2362,7 +2366,7 @@ async function buildExportData(supa: SupabaseClient, sessionId: string) {
       sl_th_fy24: num(ind.sl_th_fy24), sl_th_fy25: num(ind.sl_th_fy25), sl_th_fy26_ytd: num(ind.sl_th_fy26_ytd),
       ty_le_sd_pct, tb_th: num(ind.tb_th),
       tb_kh_3_thang: Math.round(num(ind.tb_kh_3_thang)),
-      safety_stock: num(p.safety_stock), so_thang_dat, leadtime_ngay: num(p.leadtime_ngay), leadtime_thang,
+      safety_stock: gcfgRow.safety_stock, so_thang_dat, leadtime_ngay: num(p.leadtime_ngay), leadtime_thang,
       goi_y_dat,
       sl_yeu_cau: num(it.sl_dat), sl_pm_duyet: num(it.sl_duyet), sl_dat_hang: slDatHang,
       de_nghi_mua_hang: dmVal, po: poVal,
