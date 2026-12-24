@@ -304,7 +304,6 @@ Gọi qua `POST /functions/v1/order-api`, body `{ action, token, args:[...] }`. 
 | `updateSessionPO` | Sửa PO / DM / ghi chú | PURCHASING / MANAGER / ADMIN |
 | `completeSession` | Hoàn thành đợt (cần ≥ 1 PO) | PURCHASING / ADMIN |
 | `adminSaveItems` | Ghi đè số lượng | ADMIN |
-| `approveItems` | Duyệt theo `item_id` (legacy) | PM / MANAGER / ADMIN |
 | `exportOrderData` | Dữ liệu xuất Excel đợt | Mọi role |
 | `loadOrderReport` | Báo cáo SL đặt hàng theo tháng | Mọi role (theo phạm vi) |
 | `loadAuditLog` / `resolveAuditMeta` | Nhật ký + map username/đợt sang tên | Mọi role (AM chỉ của mình) |
@@ -515,7 +514,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 - Với các nhóm này, Kho DA, Kho GU, Tổng tồn và Gợi ý tính theo lô của CSH đó. Mã không có lô của CSH thì tồn = 0 nhưng vẫn hiện để đặt hàng.
 - Ký gửi và đi đường không có CSH, giữ nguyên.
 
-**B11. Phạm vi**: AM theo miền + BU; PM theo scope; mọi role theo `users.nhom_san_pham` nếu có. Server chặn cả đọc và ghi; frontend hiển thị chỉ đọc khi không có action.
+**B11. Phạm vi**: AM theo miền + BU; PM theo scope; mọi role theo `users.nhom_san_pham` nếu có. Server chặn cả đọc và ghi; frontend hiển thị chỉ đọc khi không có action. PM và Manager chỉ xác nhận, phê duyệt, từ chối được đợt có ít nhất 1 nhóm trong phạm vi của mình, hoặc đợt "tất cả nhóm"; PM chưa có scope thì không duyệt được đợt nào.
 
 **B12. Công thức gợi ý** (mức sản phẩm):
 ```

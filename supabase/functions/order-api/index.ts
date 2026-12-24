@@ -92,7 +92,6 @@ function amMiens(u: any): string[] {
   return !list.length || list.includes("BOTH") || list.includes("ALL") ? ALL_MIEN : list;
 }
 const amCovers = (u: any, mien: string) => amMiens(u).includes(String(mien || "").toUpperCase());
-const canApprove = (u: any) => ["PM", "MANAGER", "ADMIN"].includes(u.role);
 const initials = (name: string) =>
   String(name || "").split(" ").filter(Boolean).map((s) => s[0]).slice(-2).join("").toUpperCase();
 
@@ -541,6 +540,18 @@ function makeVisibleFilter(
   }
   if (!filters.length) return null;
   return (r: any) => filters.every(f => f(r));
+}
+
+// Chặn PM/Manager duyệt, từ chối đợt ngoài nhóm phụ trách. Cùng luật với danh sách đợt và người nhận
+// mail: đợt có ít nhất 1 nhóm trong phạm vi, hoặc đợt "tất cả nhóm", thì được. ADMIN không ràng buộc.
+async function assertSessionScope(supa: SupabaseClient, u: any, session: any): Promise<void> {
+  if (u.role !== "PM" && u.role !== "MANAGER") return;
+  const grants = await getGrants(supa, u);
+  if (u.role === "PM" && !parseScope(grants.scope).size) throw new Error("Tài khoản PM chưa được gán nhóm sản phẩm (scope)");
+  const visible = makeVisibleFilter(u.role, grants);
+  const groups = [...parseScope(session.nhom_san_pham)];
+  if (!visible || !groups.length || groups.some((g) => visible({ nhom_san_pham: g }))) return;
+  throw new Error("Đợt thuộc nhóm sản phẩm " + session.nhom_san_pham + " — ngoài phạm vi phụ trách của bạn");
 }
 
 // Danh mục đặt hàng = các dòng dm_vat_tu được ADMIN tích chọn (dat_hang = true).
@@ -1745,6 +1756,9 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   },
   async pmConfirm(supa, u, [sessionId, items]) {
     if (!canActAs(u, "PM")) throw new Error("Không có quyền xác nhận (PM)");
+    const { data: s } = await supa.schema("app_order").from("order_sessions").select("trang_thai, nhom_san_pham").eq("session_id", sessionId).maybeSingle();
+    if (!s) throw new Error("Không tìm thấy đợt");
+    await assertSessionScope(supa, u, s);
     // PM: chỉ nhận SKU thuộc nhóm sản phẩm trong scope (chặn server-side, đọc scope tươi từ DB)
     let filtered = items;
     if (u.role === "PM") {
@@ -1759,8 +1773,6 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         if (filtered.length === 0) throw new Error("Không có SKU nào thuộc nhóm sản phẩm của bạn để duyệt");
       }
     }
-    const { data: s } = await supa.schema("app_order").from("order_sessions").select("trang_thai").eq("session_id", sessionId).maybeSingle();
-    if (!s) throw new Error("Không tìm thấy đợt");
     if (s.trang_thai === "SUBMITTED")
       return await saveAndAdvance(supa, u, sessionId, filtered, ["sl_duyet", "ghi_chu_duyet"], ["SUBMITTED"], "PM_APPROVED", "PM_CONFIRM");
     if (s.trang_thai === "PM_APPROVED")
@@ -1788,8 +1800,9 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   },
   async managerApprove(supa, u, [sessionId, items]) {
     if (!canActAs(u, "MANAGER")) throw new Error("Không có quyền phê duyệt (Manager)");
-    const { data: s } = await supa.schema("app_order").from("order_sessions").select("trang_thai").eq("session_id", sessionId).maybeSingle();
+    const { data: s } = await supa.schema("app_order").from("order_sessions").select("trang_thai, nhom_san_pham").eq("session_id", sessionId).maybeSingle();
     if (!s) throw new Error("Không tìm thấy đợt");
+    await assertSessionScope(supa, u, s);
     // Đợt đã duyệt: Manager sửa SL đặt hàng KHÔNG cần duyệt lại (giữ APPROVED), nhưng nếu SỐ
     // LƯỢNG đổi thì gửi mail lại (Sale Support / Mua hàng / AM / PM) kèm danh sách mã thay đổi.
     if (s.trang_thai === "APPROVED") {
@@ -1812,6 +1825,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (!canActAs(u, "MANAGER")) throw new Error("Không có quyền phê duyệt (Manager)");
     const { data: session } = await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle();
     if (!session) throw new Error("Không tìm thấy đợt");
+    await assertSessionScope(supa, u, session);
     if (session.trang_thai !== "SUBMITTED") throw new Error("Đợt đang ở trạng thái " + session.trang_thai + " — chỉ phê duyệt gộp khi SUBMITTED");
     if (!await isSkipPmSession(supa, session)) throw new Error("Đợt này không thuộc BU CTTM — không thể phê duyệt gộp");
     // Bước 1: lưu sl_duyet (PM duyệt) — SUBMITTED giữ nguyên
@@ -1859,6 +1873,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   async approveSession(supa, u, [sessionId]) {
     const { data: s } = await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle();
     if (!s) throw new Error("Không tìm thấy đợt");
+    await assertSessionScope(supa, u, s);
     const { data: rows } = await supa.schema("app_order").from("order_items").select("*").eq("session_id", sessionId);
     const its = rows || [];
     if (s.trang_thai === "SUBMITTED") {
@@ -1886,6 +1901,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   async rejectSession(supa, u, [sessionId, reason]) {
     const { data: s } = await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle();
     if (!s) throw new Error("Không tìm thấy đợt");
+    await assertSessionScope(supa, u, s);
     let buoc = "";
     if (s.trang_thai === "PM_APPROVED") { if (!canActAs(u, "MANAGER")) throw new Error("Không có quyền từ chối (Manager)"); buoc = "Manager"; }
     else if (s.trang_thai === "SUBMITTED" && canActAs(u, "PM")) { buoc = "PM"; }
@@ -2015,19 +2031,6 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       await notifyEvent(supa, { ...s, ...patch, po, de_nghi_mua_hang: dm }, "PURCHASE", { actor: u.username, dm, po });
     } catch (e) { console.error("notifyEvent:", e); }
     return { ok: true, newStatus: "COMPLETED", po, de_nghi_mua_hang: dm };
-  },
-
-  async approveItems(supa, u, [sessionId, approvals]) {
-    if (!canApprove(u)) throw new Error("Không có quyền duyệt");
-    for (const a of approvals) {
-      const patch: any = { updated_by: u.username };
-      if (a.sl_duyet != null) patch.sl_duyet = Number(a.sl_duyet);
-      if (a.sl_dat_hang != null) patch.sl_dat_hang = Number(a.sl_dat_hang);
-      if (a.ghi_chu_duyet != null) patch.ghi_chu_duyet = a.ghi_chu_duyet;
-      await supa.schema("app_order").from("order_items").update(patch).eq("item_id", a.item_id);
-    }
-    await audit(supa, u.username, "APPROVE", sessionId, approvals.length + " SKU");
-    return { ok: true, count: approvals.length };
   },
 
   async exportOrderData(supa, u, [sessionId]) {
