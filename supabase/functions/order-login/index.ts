@@ -6,6 +6,7 @@
 //  Secrets cần set: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TOKEN_SECRET
 
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.110.8";
+import { ghiLanThu, layIp, LOI_KHOA } from "./gioi_han.ts";
 
 // Chỉ cho phép frontend thật (GitHub Pages) + localhost khi dev, thay vì "*".
 const ALLOWED_ORIGINS = ["https://vietmedical-vmed.github.io"];
@@ -104,26 +105,20 @@ async function verifyPassword(user: any, password: string): Promise<{ ok: boolea
   return { ok: legacyOk, viaLegacy: legacyOk, invalidV2: false };
 }
 
-// ---------- 5.2: rate-limit đăng nhập sai theo username+IP ----------
-const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const RATE_LIMIT_MAX_FAILS = 5;
-
-function getClientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
-  return req.headers.get("x-real-ip") || "unknown";
-}
-async function isRateLimited(supa: SupabaseClient, username: string, ip: string): Promise<boolean> {
-  const since = new Date(Date.now() - RATE_LIMIT_WINDOW_MS).toISOString();
-  const { count } = await supa.schema("app_order").from("login_attempts")
-    .select("id", { count: "exact", head: true })
-    .eq("username", username).eq("ip", ip).eq("success", false)
-    .gte("created_at", since);
-  return (count || 0) >= RATE_LIMIT_MAX_FAILS;
-}
+// ---------- 5.2: rate-limit đăng nhập sai ----------
+// Lượt sai đếm chung với các app khác trong gioi_han.ts; bảng app_order.login_attempts cũ không còn ghi thêm.
 async function recordFailedLogin(supa: SupabaseClient, username: string, ip: string): Promise<void> {
-  await supa.schema("app_order").from("login_attempts").insert({ username, ip, success: false });
-  await supa.schema("app_order").from("audit_log").insert({ username, action: "LOGIN_FAILED", session_id: "", detail: "ip=" + ip });
+  await supa.schema("app_order").from("audit_log").insert({ username, action: "LOGIN_FAILED", session_id: "", detail: "ip=" + (ip || "unknown") });
+}
+
+// Tìm user không phân biệt hoa/thường. ilike coi % _ * là ký tự đại diện: escape rồi so lại đúng tên,
+// nếu không "gia%" trúng tài khoản thật mà bộ đếm lại tính cho tên khác.
+// deno-lint-ignore no-explicit-any
+async function timUser(supa: SupabaseClient, uname: string): Promise<any> {
+  const { data } = await supa.schema("shared").from("users").select("*")
+    .ilike("username", uname.replace(/[\\%_*]/g, (c) => "\\" + c)).limit(20);
+  const khop = (data ?? []).filter((r) => String(r.username).toLowerCase() === uname.toLowerCase());
+  return khop.find((r) => r.username === uname) ?? (khop.length === 1 ? khop[0] : null);
 }
 
 async function hmacSign(payloadB64: string, secret: string): Promise<string> {
@@ -135,7 +130,7 @@ async function hmacSign(payloadB64: string, secret: string): Promise<string> {
 }
 
 // Đổi mật khẩu (không cần đăng nhập): xác thực mật khẩu hiện tại giống login rồi ghi hash mới.
-async function handleChangePassword(supa: SupabaseClient, body: any, cors: Record<string, string>): Promise<Response> {
+async function handleChangePassword(supa: SupabaseClient, body: any, ip: string, cors: Record<string, string>): Promise<Response> {
   const { username, oldPassword, newPassword } = body;
   if (!username || !oldPassword || !newPassword) {
     return json({ error: "Thiếu tài khoản, mật khẩu hiện tại hoặc mật khẩu mới" }, 400, cors);
@@ -148,17 +143,22 @@ async function handleChangePassword(supa: SupabaseClient, body: any, cors: Recor
   }
   const uname = String(username).trim();
 
-  const { data: user } = await supa
-    .schema("shared").from("users").select("*").ilike("username", uname).maybeSingle();
+  const user = await timUser(supa, uname);
+  const ten = user?.username ?? uname;
+  const lanThu = await ghiLanThu(supa, ten, ip);
+  if (lanThu.khoa) return json({ error: LOI_KHOA }, 429, cors);
   if (!user || !user.password_hash || user.active === false) {
+    await recordFailedLogin(supa, ten, ip);
     await new Promise((r) => setTimeout(r, 400)); // chống dò
     return json({ error: "Tài khoản hoặc mật khẩu hiện tại không đúng" }, 401, cors);
   }
   const verify = await verifyPassword(user, oldPassword);
   if (!verify.ok) {
+    await recordFailedLogin(supa, ten, ip);
     await new Promise((r) => setTimeout(r, 400));
     return json({ error: "Tài khoản hoặc mật khẩu hiện tại không đúng" }, 401, cors);
   }
+  await lanThu.xoa();
 
   // users là bảng DÙNG CHUNG nhiều app -> giữ nguyên scheme salt cũ (app khác vẫn đọc
   // password_hash/salt nên phải luôn cập nhật, dù order-login đã ưu tiên password_hash_v2):
@@ -192,8 +192,9 @@ Deno.serve(async (req) => {
       (Deno.env.get("SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!,
     );
 
+    const ip = layIp(req);
     if (String(body.action || "") === "changePassword") {
-      return await handleChangePassword(supa, body, cors);
+      return await handleChangePassword(supa, body, ip, cors);
     }
 
     const { username, password } = body;
@@ -201,19 +202,16 @@ Deno.serve(async (req) => {
       return json({ error: "Thiếu tài khoản hoặc mật khẩu" }, 400, cors);
     }
     const uname = String(username).trim();
-    const ip = getClientIp(req);
-
-    if (await isRateLimited(supa, uname.toLowerCase(), ip)) {
-      return json({ error: "Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút." }, 429, cors);
-    }
 
     // users = bảng DÙNG CHUNG (identity + mật khẩu + role + mien)
     // ilike: cho phép username viết hoa/thường tuỳ ý
-    const { data: user } = await supa
-      .schema("shared").from("users").select("*").ilike("username", uname).maybeSingle();
+    const user = await timUser(supa, uname);
+    const ten = user?.username ?? uname;
+    const lanThu = await ghiLanThu(supa, ten, ip);
+    if (lanThu.khoa) return json({ error: LOI_KHOA }, 429, cors);
 
     if (!user || !user.password_hash || user.active === false) {
-      await recordFailedLogin(supa, uname.toLowerCase(), ip);
+      await recordFailedLogin(supa, ten, ip);
       await new Promise((r) => setTimeout(r, 400)); // chống dò
       return json({ error: "Tài khoản hoặc mật khẩu không đúng" }, 401, cors);
     }
@@ -222,15 +220,16 @@ Deno.serve(async (req) => {
     if (verify.invalidV2) {
       // v2 match nhưng password_hash đã đổi bên ngoài — xóa v2 cũ, reject login
       await supa.schema("shared").from("users").update({ password_hash_v2: null }).eq("username", user.username);
-      await recordFailedLogin(supa, uname.toLowerCase(), ip);
+      await recordFailedLogin(supa, ten, ip);
       await new Promise((r) => setTimeout(r, 400));
       return json({ error: "Tài khoản hoặc mật khẩu không đúng" }, 401, cors);
     }
     if (!verify.ok) {
-      await recordFailedLogin(supa, uname.toLowerCase(), ip);
+      await recordFailedLogin(supa, ten, ip);
       await new Promise((r) => setTimeout(r, 400));
       return json({ error: "Tài khoản hoặc mật khẩu không đúng" }, 401, cors);
     }
+    await lanThu.xoa();
     if (verify.viaLegacy) {
       const v2 = await hashPasswordV2(password);
       await supa.schema("shared").from("users").update({ password_hash_v2: v2 }).eq("username", user.username);
