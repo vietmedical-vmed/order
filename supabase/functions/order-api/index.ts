@@ -1792,10 +1792,9 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     // dòng bị sửa được xoá để Manager thấy lại giá trị điền sẵn = SL PM duyệt mới.
     // Chỉ sửa ghi chú -> giữ nguyên APPROVED.
     if (s.trang_thai === "APPROVED") {
-      const { data: cur } = await supa.schema("app_order").from("order_items")
-        .select("ma_bravo, sl_duyet").eq("session_id", sessionId);
+      const cur = await docDongDot(supa, sessionId, "ma_bravo, sl_duyet");
       const oldQty: Record<string, number> = {};
-      (cur || []).forEach((r: any) => { oldQty[r.ma_bravo] = num(r.sl_duyet); });
+      cur.forEach((r: any) => { oldQty[r.ma_bravo] = num(r.sl_duyet); });
       let qtyChanged = false;
       const work = (filtered || []).map((it: any) => {
         if (it.sl_duyet === undefined || num(it.sl_duyet) === (oldQty[it.ma_bravo] || 0)) return it;
@@ -1816,10 +1815,9 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     // Đợt đã duyệt: Manager sửa SL đặt hàng KHÔNG cần duyệt lại (giữ APPROVED), nhưng nếu SỐ
     // LƯỢNG đổi thì gửi mail lại (Sale Support / Mua hàng / AM / PM) kèm danh sách mã thay đổi.
     if (s.trang_thai === "APPROVED") {
-      const { data: before } = await supa.schema("app_order").from("order_items")
-        .select("ma_bravo, sl_dat_hang").eq("session_id", sessionId);
+      const before = await docDongDot(supa, sessionId, "ma_bravo, sl_dat_hang");
       const oldQty: Record<string, number> = {};
-      (before || []).forEach((r: any) => { oldQty[r.ma_bravo] = num(r.sl_dat_hang); });
+      before.forEach((r: any) => { oldQty[r.ma_bravo] = num(r.sl_dat_hang); });
       const res = await saveAndAdvance(supa, u, sessionId, items, ["sl_dat_hang", "ghi_chu_dat_hang"], "APPROVED", null, "MANAGER_EDIT_APPROVED");
       try { await notifyQtyUpdate(supa, u, sessionId, oldQty); }
       catch (e) { console.error("notifyQtyUpdate:", e); }
@@ -1841,8 +1839,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     // Bước 1: lưu sl_duyet (PM duyệt) — SUBMITTED giữ nguyên
     await saveAndAdvance(supa, u, sessionId, items, ["sl_duyet", "ghi_chu_duyet"], ["SUBMITTED"], null, "PM_CONFIRM_CTTM");
     // Bước 2: copy sl_duyet → sl_dat_hang, đẩy SUBMITTED → APPROVED
-    const { data: updatedItems } = await supa.schema("app_order").from("order_items").select("*").eq("session_id", sessionId);
-    const step2 = (updatedItems || []).map((r: any) => ({
+    const step2 = (await docDongDot(supa, sessionId)).map((r: any) => ({
       ma_bravo: r.ma_bravo, sl_dat_hang: num(r.sl_duyet), ghi_chu_dat_hang: r.ghi_chu_dat_hang || "",
     }));
     return await saveAndAdvance(supa, u, sessionId, step2, ["sl_dat_hang", "ghi_chu_dat_hang"], ["SUBMITTED"], "APPROVED", "MANAGER_APPROVE");
@@ -1855,24 +1852,17 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (u.role !== "ADMIN") throw new Error("Chỉ Admin dùng được lưu ghi đè");
     const { data: session } = await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle();
     if (!session) throw new Error("Không tìm thấy đợt");
-    const { data: existingRows } = await supa.schema("app_order").from("order_items").select("*").eq("session_id", sessionId);
-    const byMa: Record<string, any> = {}; (existingRows || []).forEach((r) => byMa[r.ma_bravo] = r);
     const QTY = ["sl_dat", "sl_duyet", "sl_dat_hang"];
     const NOTES = ["ghi_chu_dat", "ghi_chu_duyet", "ghi_chu_dat_hang"];
-    let created = 0, updated = 0;
+    const dong: any[] = [];
     for (const it of (items || [])) {
       if (!it || !it.ma_bravo) continue;
-      const patch: any = { updated_by: u.username };
+      const patch: any = {};
       for (const f of QTY) if (it[f] !== undefined) patch[f] = num(it[f]);
       for (const f of NOTES) if (it[f] !== undefined) patch[f] = it[f] || "";
-      if (Object.keys(patch).length <= 1) continue;   // chỉ có updated_by -> không có gì để ghi
-      const cur = byMa[it.ma_bravo];
-      if (cur) {
-        await supa.schema("app_order").from("order_items").update(patch).eq("item_id", cur.item_id); updated++;
-      } else {
-        await supa.schema("app_order").from("order_items").insert({ session_id: sessionId, ma_bravo: it.ma_bravo, ...patch }); created++;
-      }
+      if (Object.keys(patch).length) dong.push({ ma_bravo: it.ma_bravo, gia_tri: patch, tao: true });
     }
+    const { created, updated } = await luuDot(supa, u, sessionId, null, dong, {});
     await audit(supa, u.username, "ADMIN_SAVE", sessionId, `+${created} ~${updated} (status ${session.trang_thai})`);
     return { ok: true, created, updated, deleted: 0, newStatus: session.trang_thai };
   },
@@ -1884,8 +1874,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     const { data: s } = await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle();
     if (!s) throw new Error("Không tìm thấy đợt");
     await assertSessionScope(supa, u, s);
-    const { data: rows } = await supa.schema("app_order").from("order_items").select("*").eq("session_id", sessionId);
-    const its = rows || [];
+    const its = await docDongDot(supa, sessionId);
     if (s.trang_thai === "SUBMITTED") {
       // CTTM: Manager phê duyệt gộp 2 cấp
       if (canActAs(u, "MANAGER") && await isSkipPmSession(supa, s)) {
@@ -2625,6 +2614,30 @@ const STATUS_EVENT: Record<string, string> = {
   SUBMITTED: "SUBMIT", PM_APPROVED: "PM_APPROVE", APPROVED: "MANAGER_APPROVE",
 };
 
+// Mọi dòng của 1 đợt. Đọc theo trang (PostgREST cắt ở 1.000 dòng) và báo lỗi khi đọc hỏng: coi lỗi
+// đọc là "đợt không có dòng nào" thì đợt sẽ được duyệt với số liệu thiếu.
+async function docDongDot(supa: SupabaseClient, sessionId: string, cols = "*"): Promise<any[]> {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supa.schema("app_order").from("order_items").select(cols)
+      .eq("session_id", sessionId).order("ma_bravo").range(from, from + 999);
+    if (error) throw new Error("Đọc dòng của đợt: " + error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+// Ghi các dòng và đổi trạng thái đợt trong 1 giao dịch (sql/29): lỗi ở đâu thì không gì được ghi.
+async function luuDot(
+  supa: SupabaseClient, u: any, sessionId: string, tu: string | null, dong: any[], dot: any,
+): Promise<{ created: number; updated: number; deleted: number }> {
+  const { data, error } = await supa.schema("app_order").rpc("fn_luu_dot", {
+    p_session_id: sessionId, p_tu: tu, p_dong: dong, p_dot: dot, p_nguoi: u.username,
+  });
+  if (error) throw new Error(error.message);
+  return data as any;
+}
+
 async function saveAndAdvance(
   supa: SupabaseClient, u: any, sessionId: string, items: any[],
   fields: string[], fromStatus: string | string[], toStatus: string | null, actionName: string,
@@ -2636,10 +2649,6 @@ async function saveAndAdvance(
   if (!allowed.includes(from))
     throw new Error("Đợt đang ở trạng thái " + from + ", không thể thực hiện " + actionName);
 
-  const { data: existingRows } = await supa.schema("app_order").from("order_items").select("*").eq("session_id", sessionId);
-  const byMa: Record<string, any> = {}; (existingRows || []).forEach((r) => byMa[r.ma_bravo] = r);
-
-  let created = 0, updated = 0, deleted = 0;
   const slField = fields[0], noteField = fields[1];
   const isBaseEdit = slField === "sl_dat";   // chỉ cột gốc (SL yêu cầu) mới thêm/xoá dòng order_items
 
@@ -2652,32 +2661,26 @@ async function saveAndAdvance(
     const mas = [...new Set(workItems.map((it: any) => it.ma_bravo))];
     const info: Record<string, any> = {};
     for (let i = 0; i < mas.length; i += 500) {
-      const { data } = await supa.schema("shared").from("dm_vat_tu")
+      const { data, error } = await supa.schema("shared").from("dm_vat_tu")
         .select("ma_bravo, nhom_san_pham").in("ma_bravo", mas.slice(i, i + 500));
+      if (error) throw new Error("Đọc danh mục vật tư: " + error.message);
       (data || []).forEach((r: any) => { info[r.ma_bravo] = r; });
     }
     workItems = workItems.filter((it: any) => info[it.ma_bravo] && visFilter(info[it.ma_bravo]));
   }
 
-  for (const it of workItems) {
-    const cur = byMa[it.ma_bravo];
+  const dong = workItems.map((it: any) => {
     const sl = num(it[slField]);
     const note = it[noteField] || "";
-    if (cur) {
+    const gia_tri: any = {};
+    fields.forEach((f) => { if (it[f] !== undefined) gia_tri[f] = it[f]; });
+    return {
+      ma_bravo: it.ma_bravo, gia_tri,
       // Xoá dòng khi AM để trống hẳn (SL=0, không ghi chú) — chỉ khi đợt còn DRAFT.
-      if (isBaseEdit && from === "DRAFT" && sl === 0 && !note) {
-        await supa.schema("app_order").from("order_items").delete().eq("item_id", cur.item_id); deleted++;
-      } else {
-        const patch: any = { updated_by: u.username };
-        fields.forEach((f) => { if (it[f] !== undefined) patch[f] = it[f]; });
-        await supa.schema("app_order").from("order_items").update(patch).eq("item_id", cur.item_id); updated++;
-      }
-    } else if (sl > 0 || note) {
-      const row: any = { session_id: sessionId, ma_bravo: it.ma_bravo, updated_by: u.username };
-      fields.forEach((f) => { if (it[f] !== undefined) row[f] = it[f]; });
-      await supa.schema("app_order").from("order_items").insert(row); created++;
-    }
-  }
+      xoa: isBaseEdit && from === "DRAFT" && sl === 0 && !note,
+      tao: sl > 0 || !!note,
+    };
+  });
 
   const sessPatch: any = {};
   // toStatus null (hoặc trùng from) -> chỉ lưu số liệu, GIỮ NGUYÊN trạng thái (vd AM cập nhật khi SUBMITTED).
@@ -2694,8 +2697,7 @@ async function saveAndAdvance(
       sessPatch.tu_choi_o_buoc = null; sessPatch.tu_choi_luc = null;
     }
   }
-  if (Object.keys(sessPatch).length)
-    await supa.schema("app_order").from("order_sessions").update(sessPatch).eq("session_id", sessionId);
+  const { created, updated, deleted } = await luuDot(supa, u, sessionId, from, dong, sessPatch);
   const finalStatus = toStatus || from;
   // Thông báo email cho các cấp liên quan khi THỰC SỰ chuyển trạng thái (best-effort).
   if (toStatus && toStatus !== from && STATUS_EVENT[toStatus]) {
