@@ -1689,9 +1689,14 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       if (grants.scope) {
         const scopeSet = parseScope(grants.scope);
         const mas = (items || []).map((it: any) => it.ma_bravo);
-        const { data: vt } = await supa.schema("shared").from("dm_vat_tu").select("ma_bravo, nhom_san_pham").in("ma_bravo", mas);
         const grpOf: Record<string, string> = {};
-        (vt || []).forEach((v) => { grpOf[v.ma_bravo] = normGroup(v.nhom_san_pham); });
+        // Chia lô: đưa mọi mã vào một .in() thì URL quá dài, và mỗi lượt đọc chỉ trả tối đa 1.000 dòng.
+        for (let i = 0; i < mas.length; i += 200) {
+          const { data: vt, error } = await supa.schema("shared").from("dm_vat_tu")
+            .select("ma_bravo, nhom_san_pham").in("ma_bravo", mas.slice(i, i + 200));
+          if (error) throw new Error("Đọc nhóm sản phẩm: " + error.message);
+          (vt || []).forEach((v) => { grpOf[v.ma_bravo] = normGroup(v.nhom_san_pham); });
+        }
         filtered = (items || []).filter((it: any) => scopeSet.has(grpOf[it.ma_bravo] || ""));
         if (filtered.length === 0) throw new Error("Không có SKU nào thuộc nhóm sản phẩm của bạn để duyệt");
       }
