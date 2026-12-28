@@ -77,10 +77,20 @@ async function verifyToken(token: string, secret: string): Promise<any> {
   if (!(await hmacVerify(payloadB64, sig, secret))) throw new Error("AUTH_REQUIRED");
   const payload = JSON.parse(dec.decode(b64urlToBytes(payloadB64))); // UTF-8 decode
   if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) throw new Error("AUTH_REQUIRED");
-  const mapped = ROLE_MAP[String(payload.role || "").toLowerCase()] || "";
-  if (!ORDER_ROLES.has(mapped)) throw new Error("Tài khoản không có quyền dùng app Đặt hàng");
-  payload.role = mapped;
   return payload;
+}
+
+// Quyền lấy từ shared.users hiện tại, không lấy theo token lúc đăng nhập: khoá tài khoản hoặc đổi
+// vai trò / miền / BU / scope có hiệu lực ngay ở lượt gọi kế tiếp.
+function apQuyenHienTai(user: any, dbUser: any) {
+  const mapped = ROLE_MAP[String(dbUser.role || "").toLowerCase()] || "";
+  if (!ORDER_ROLES.has(mapped)) throw new Error("Tài khoản không có quyền dùng app Đặt hàng");
+  user.role = mapped;
+  // Miền rỗng nghĩa là mọi miền, nên thiếu thì về "MB" như lúc đăng nhập.
+  user.mien = dbUser.mien || "MB";
+  user.bu = dbUser.bu || "";
+  user.scope = dbUser.scope || "";
+  user.ho_ten = dbUser.ho_va_ten || user.username;
 }
 
 // ---------- role helpers ----------
@@ -2711,9 +2721,10 @@ Deno.serve(async (req) => {
     );
     // Token còn hạn chưa đủ: tài khoản bị khoá (shared.users.active = false) phải mất quyền ngay.
     const { data: dbUser, error: userErr } = await supa.schema("shared").from("users")
-      .select("active").eq("username", user.username).maybeSingle();
+      .select("active, role, bu, mien, scope, ho_va_ten").eq("username", user.username).maybeSingle();
     if (userErr) throw new Error("Lỗi kiểm tra tài khoản");
     if (!dbUser || dbUser.active === false) throw new Error("AUTH_REQUIRED");
+    apQuyenHienTai(user, dbUser);
     const result = await H[action](supa, user, Array.isArray(args) ? args : []);
     return json({ ok: true, data: result }, 200, cors);
   } catch (e) {
