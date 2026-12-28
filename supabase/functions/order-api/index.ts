@@ -2446,8 +2446,64 @@ async function buildExportData(supa: SupabaseClient, sessionId: string) {
   return { session, rows };
 }
 
-// Dựng Excel đợt -> upload Storage -> signed URL 30 ngày. Lỗi -> ném; caller bọc try/catch.
+// Dựng Excel đợt -> upload bucket riêng tư -> link ngắn có chữ ký, hết hạn sau EXPORT_LINK_DAYS ngày.
+// Lỗi -> ném; caller bọc try/catch.
+// Link trỏ về chính order-api (?f=<đợt>.<bước>.<hạn>.<chữ ký>), không gửi thẳng signed URL của
+// Storage: URL đó dài, bị email ngắt dòng rồi hỏng (InvalidJWT).
 const EXPORT_BUCKET = "order-exports";
+const EXPORT_LINK_DAYS = 7;
+const exportPath = (sessionId: string, event: string) => `${sessionId}/${event}.xlsx`;   // 1 file/đợt/bước (upsert)
+const exportSignData = (sessionId: string, event: string, exp: string) => `order-excel|${sessionId}|${event}|${exp}`;
+
+async function makeExportLink(sessionId: string, event: string): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000 + EXPORT_LINK_DAYS * 86400).toString(36);
+  const sig = await hmacSign(exportSignData(sessionId, event, exp), Deno.env.get("TOKEN_SECRET")!);
+  return `${Deno.env.get("SUPABASE_URL")}/functions/v1/order-api?f=${sessionId}.${event}.${exp}.${sig}`;
+}
+
+// Tên file khi tải = "<tên đợt>_<status>.xlsx" (status suy từ sự kiện). Bỏ dấu + ký tự cấm.
+function exportFileName(session: any, event: string): string {
+  const statusByEvent: Record<string, string> = {
+    SUBMIT: "SUBMITTED", PM_APPROVE: "PM_APPROVED", MANAGER_APPROVE: "APPROVED", MANAGER_UPDATE: "APPROVED",
+    REJECT: "DRAFT", CANCEL: "CANCELED", PURCHASE: "COMPLETED",
+  };
+  const st = statusByEvent[event] || session.trang_thai || "";
+  const safe = (s: string) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^A-Za-z0-9._ -]/g, "-").trim();
+  return `${safe(session.ten_dot) || "dat-hang"}_${st}.xlsx`;
+}
+
+// GET ?f=... từ link trong mail: chữ ký đúng và còn hạn thì chuyển sang signed URL 60 giây.
+async function openExportLink(f: string): Promise<Response> {
+  const trang = (status: number, msg: string) => new Response(msg, {
+    status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+  });
+  const [sessionId, event, exp, sig, thua] = f.split(".");
+  if (!sig || thua !== undefined ||
+    !(await hmacVerify(exportSignData(sessionId, event, exp), sig, Deno.env.get("TOKEN_SECRET")!))) {
+    return trang(403, "Link tải Excel không hợp lệ. Hãy mở app Đặt hàng để xuất Excel.");
+  }
+  if (parseInt(exp, 36) * 1000 < Date.now()) {
+    return trang(410, "Link tải Excel đã hết hạn. Hãy mở app Đặt hàng để xuất Excel.");
+  }
+  const supa = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    (Deno.env.get("SERVICE_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))!,
+  );
+  const { data: session } = await supa.schema("app_order").from("order_sessions")
+    .select("ten_dot, trang_thai").eq("session_id", sessionId).maybeSingle();
+  if (!session) return trang(404, "Đợt đặt hàng này không còn.");
+  const { data, error } = await supa.storage.from(EXPORT_BUCKET)
+    .createSignedUrl(exportPath(sessionId, event), 60, { download: exportFileName(session, event) });
+  if (error || !data?.signedUrl) {
+    console.error("openExportLink:", error);
+    return trang(404, "Không mở được file Excel. Hãy mở app Đặt hàng để xuất Excel.");
+  }
+  return new Response(null, {
+    status: 302, headers: { Location: data.signedUrl, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+  });
+}
+
 async function generateExportLink(supa: SupabaseClient, session: any, event: string): Promise<string> {
   const { rows } = await buildExportData(supa, session.session_id);
   if (!rows.length) return "";
@@ -2464,25 +2520,15 @@ async function generateExportLink(supa: SupabaseClient, session: any, event: str
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "DatHang");
   const bytes = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
-  // Bucket PUBLIC -> URL ngắn, không token JWT (signed URL dài bị email ngắt dòng -> InvalidJWT).
-  try { await supa.storage.createBucket(EXPORT_BUCKET, { public: true }); } catch (_) { /* đã có */ }
-  try { await supa.storage.updateBucket(EXPORT_BUCKET, { public: true }); } catch (_) { /* ép public nếu trước đó private */ }
-  const path = `${session.session_id}/${event}.xlsx`;   // uuid khó đoán; 1 file/đợt/bước (upsert)
-  const { error: upErr } = await supa.storage.from(EXPORT_BUCKET).upload(path, bytes, {
+  await supa.storage.createBucket(EXPORT_BUCKET, { public: false });   // đã có -> trả error, bỏ qua
+  // Bucket phải riêng tư rồi mới tải file lên.
+  const { error: bkErr } = await supa.storage.updateBucket(EXPORT_BUCKET, { public: false });
+  if (bkErr) throw new Error(bkErr.message);
+  const { error: upErr } = await supa.storage.from(EXPORT_BUCKET).upload(exportPath(session.session_id, event), bytes, {
     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", upsert: true,
   });
   if (upErr) throw new Error(upErr.message);
-  // Tên file khi tải = "<tên đợt>_<status>.xlsx" (status suy từ sự kiện). Bỏ dấu + ký tự cấm.
-  const statusByEvent: Record<string, string> = {
-    SUBMIT: "SUBMITTED", PM_APPROVE: "PM_APPROVED", MANAGER_APPROVE: "APPROVED", MANAGER_UPDATE: "APPROVED",
-    REJECT: "DRAFT", CANCEL: "CANCELED", PURCHASE: "COMPLETED",
-  };
-  const st = statusByEvent[event] || session.trang_thai || "";
-  const safe = (s: string) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
-    .replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^A-Za-z0-9._ -]/g, "-").trim();
-  const fname = `${safe(session.ten_dot) || "dat-hang"}_${st}.xlsx`;
-  const { data } = supa.storage.from(EXPORT_BUCKET).getPublicUrl(path, { download: fname });
-  return data?.publicUrl || "";
+  return await makeExportLink(session.session_id, event);
 }
 
 // Bước sự kiện -> các ROLE cần nhận thông báo (cấp liên quan).
@@ -2567,7 +2613,7 @@ async function notifyEvent(
     meta.reason ? "Lý do từ chối: " + meta.reason : "",
     (meta.dm || meta.po) ? "DM/PO: " + (meta.dm || "-") + " / " + (meta.po || "-") : "",
     appLink ? "Mở app: " + appLink : "",
-    excelLink ? "Tải Excel: " + excelLink : "",
+    excelLink ? `Tải Excel (link dùng trong ${EXPORT_LINK_DAYS} ngày): ` + excelLink : "",
   ].filter((x) => x !== "").join("\n")
     + (meta.changes && meta.changes.length
       ? "\n\n" + meta.changes.join("\n") : "")
@@ -2713,6 +2759,8 @@ Deno.serve(async (req) => {
   const cors = corsHeadersFor(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
+    const f = req.method === "GET" ? new URL(req.url).searchParams.get("f") : null;
+    if (f) return await openExportLink(f);
     const { action, token, args } = await req.json();
     if (!action || !H[action]) throw new Error("Hành động không hợp lệ: " + action);
     const secret = Deno.env.get("TOKEN_SECRET")!;
