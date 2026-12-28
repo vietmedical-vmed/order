@@ -564,6 +564,26 @@ async function assertSessionScope(supa: SupabaseClient, u: any, session: any): P
   throw new Error("Đợt thuộc nhóm sản phẩm " + session.nhom_san_pham + " — ngoài phạm vi phụ trách của bạn");
 }
 
+// Chặn đọc đợt ngoài phạm vi (xuất Excel, xem PO). Cùng luật với danh sách đợt (listSessions):
+// AM theo miền và BU; PM theo scope; mọi vai trò theo users.nhom_san_pham nếu có.
+async function assertSessionReadable(supa: SupabaseClient, u: any, sessionId: string): Promise<void> {
+  const { data: s, error } = await supa.schema("app_order").from("order_sessions")
+    .select("mien, bu, nhom_san_pham").eq("session_id", sessionId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!s) throw new Error("Không tìm thấy đợt");
+  if (u.role === "AM" && !amCovers(u, s.mien)) throw new Error("Bạn không phụ trách miền " + s.mien);
+  const grants = await getGrants(supa, u);
+  if (u.role === "AM") {
+    const bus = parseScope(grants.bu);
+    if (bus.size && !bus.has("all") && !bus.has(toBuCode(await loadBuDict(supa), s.bu)))
+      throw new Error("Đợt thuộc BU khác — ngoài phạm vi phụ trách của bạn");
+  }
+  const mine = parseScope([grants.nhom_san_pham, u.role === "PM" ? grants.scope : ""].filter(Boolean).join(";"));
+  const groups = [...parseScope(s.nhom_san_pham)];
+  if (mine.size && groups.length && !groups.some((g) => mine.has(g)))
+    throw new Error("Đợt thuộc nhóm sản phẩm " + s.nhom_san_pham + " — ngoài phạm vi phụ trách của bạn");
+}
+
 // Danh mục đặt hàng = các dòng dm_vat_tu được ADMIN tích chọn (dat_hang = true).
 // Không còn bảng order_catalog — cấu hình trực tiếp trên dm_vat_tu.
 // BU lookup: nhom_san_pham → { bu_code, nhãn } từ dm_nhom_san_pham + dm_bu (nguồn duy nhất).
@@ -897,67 +917,14 @@ async function loadCachedIndicators(supa: SupabaseClient, mien: string) {
   return buildOne(all);
 }
 
-// ---------- TB KH 3 tháng tiếp theo (từ sale_target + mapping) ----------
-// dm_vat_tu KHÔNG có bo_vat_tu; quan hệ vật tư↔bộ nằm ở dm_bo_vat_tu_mapping (khoá = san_pham),
-// 1 san_pham có thể thuộc NHIỀU bộ.
-//   sumByBo:  { normKey(sale_target.san_pham = tên bộ hoặc tên vật tư lẻ): Σ 3 tháng } theo miền.
-//   spBoMap:  { normKey(dm_vat_tu.san_pham): { le, bos:[normKey(bo_vat_tu)] } } (không theo miền).
-// TB(san_pham) = ( Σ các bộ chứa nó  Σ 3 tháng coalesce(update,dau_nam) ) / 3.
-//   - vật tư lẻ (mapping.bo_vat_tu bắt đầu "Vật tư riêng lẻ"): tra thẳng sale_target theo san_pham.
-//   - tính ở mức san_pham; mọi mã bravo cùng san_pham hiển thị cùng số (không xuống mã bravo).
+// ---------- Bộ vật tư (dm_bo_vat_tu_mapping) ----------
+// Bộ giả của vật tư lẻ: mapping.bo_vat_tu bắt đầu bằng cụm này. TB KH tính trong DB (usage_indicators).
 const LE_PREFIX = "vật tư riêng lẻ";
 
 // Chuẩn hoá tên: hoa/thường, gộp khoảng trắng, ép "A - B"/"A -B" -> "a-b".
 const normKey = (s: string) =>
   String(s || "").trim().toLowerCase().replace(/\s+/g, " ").replace(/\s*-\s*/g, "-");
 const isVatTuLe = (bo: string) => normKey(bo).startsWith(LE_PREFIX);
-
-// Cửa sổ 'TB KH' = các tháng hàng SẼ VỀ & ĐƯỢC DÙNG (không phải các tháng liền kề đợt đặt).
-// Trả `count` tháng 'yyyy-mm', bắt đầu lệch `offset` tháng so với tháng hiện tại (giờ VN, UTC+7).
-// VD tháng hiện tại 2026-07, số tháng đặt = 3 -> offset=3, count=3 -> [2026-10, 2026-11, 2026-12].
-function planMonthsKH(count: number, offset: number): string[] {
-  const now = new Date(Date.now() + 7 * 3600 * 1000);
-  let m = now.getUTCMonth() + offset;                 // 0-based + lệch offset tháng
-  let y = now.getUTCFullYear() + Math.floor(m / 12);
-  m = ((m % 12) + 12) % 12;
-  const out: string[] = [];
-  for (let i = 0; i < count; i++) {
-    out.push(y + "-" + String(m + 1).padStart(2, "0"));
-    if (++m > 11) { m = 0; y++; }
-  }
-  return out;
-}
-
-// Cửa sổ TB KH toàn màn (tạm dùng mặc định toàn cục; leadtime theo nhóm sẽ có màn CH sau):
-//   khCount  = số tháng đặt   -> ĐỘ RỘNG cửa sổ + số chia khi lấy trung bình (>= 1)
-//   khOffset = leadtime tháng -> ĐỘ LỆCH tới tháng hàng bắt đầu về & được dùng (>= 0)
-const khCount  = (cfg: any) => Math.max(1, Math.round(Number(cfg?.so_thang_dat_default) || 3));
-const khOffset = (cfg: any) => Math.max(0, Math.round(Number(cfg?.leadtime_thang_default ?? cfg?.so_thang_dat_default) || 3));
-
-// { normKey(san_pham): { le, bos } } — 1 san_pham -> nhiều bo_vat_tu. Không theo miền.
-type SpBo = { le: boolean; bos: string[] };
-async function loadSpBoMap(supa: SupabaseClient): Promise<Record<string, SpBo>> {
-  const acc: Record<string, { le: boolean; bos: Set<string> }> = {};
-  const PAGE = 1000;
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supa
-      .schema("shared").from("dm_bo_vat_tu_mapping").select("san_pham, bo_vat_tu")
-      .range(from, from + PAGE - 1);
-    if (error) throw new Error("Đọc dm_bo_vat_tu_mapping: " + error.message);
-    const batch = data || [];
-    for (const r of batch) {
-      const sp = normKey(r.san_pham);
-      if (!sp) continue;
-      const e = acc[sp] || (acc[sp] = { le: false, bos: new Set<string>() });
-      if (isVatTuLe(r.bo_vat_tu)) e.le = true;      // vật tư lẻ -> tra thẳng theo san_pham
-      else e.bos.add(normKey(r.bo_vat_tu));         // bộ thực -> gom để cộng dồn
-    }
-    if (batch.length < PAGE) break;
-  }
-  const out: Record<string, SpBo> = {};
-  for (const k of Object.keys(acc)) out[k] = { le: acc[k].le, bos: [...acc[k].bos] };
-  return out;
-}
 
 // Bộ vật tư để HIỂN THỊ (màn đặt hàng nhóm sản phẩm theo bộ):
 //   { normKey(san_pham): { bos: [tên bộ, theo thứ tự khai báo], ord: id mapping nhỏ nhất } }
@@ -1005,37 +972,6 @@ async function loadBoDongMap(supa: SupabaseClient): Promise<Record<string, strin
     if (k && d && !out[k]) out[k] = d;
   }
   return out;
-}
-
-// { normKey(sale_target.san_pham): Σ 3 tháng } theo miền (CHƯA chia 3).
-// sale_target_agg group sẵn theo san_pham THÔ trong DB; JS chuẩn hoá normKey rồi cộng dồn.
-// ALL là phép cộng thuần nên gộp thẳng mọi dòng (cả 2 miền) không cần tách.
-async function saleTargetSumByBo(supa: SupabaseClient, mien: string, count: number, offset: number): Promise<Record<string, number>> {
-  // Cửa sổ = `count` (số tháng đặt) tháng, bắt đầu lệch `offset` (leadtime) tháng — tức các
-  // tháng hàng SẼ VỀ & ĐƯỢC DÙNG, không phải các tháng liền kề đợt đặt.
-  const months = planMonthsKH(count, offset);
-  const data = await rpcAll(supa, "sale_target_agg",
-    { p_mien: mien, p_months: months }, ["san_pham", "mien"]);
-  const sum: Record<string, number> = {};
-  for (const r of (data || [])) {
-    const key = normKey(r.san_pham);   // = tên bộ (bộ thực) hoặc tên vật tư lẻ
-    if (!key) continue;
-    sum[key] = (sum[key] || 0) + num(r.tong);   // gom qua ps/khách hàng, cả 3 tháng & 2 miền
-  }
-  return sum;
-}
-
-// TB KH cho 1 dòng dm_vat_tu (theo san_pham). Chia cho đúng số tháng của cửa sổ (soThangDat).
-function tbKh3Thang(p: any, sumByBo: Record<string, number>, spBoMap: Record<string, SpBo>, soThangDat: number): number {
-  const spKey = normKey(p.san_pham);
-  const m = spBoMap[spKey];
-  let total = 0;
-  if (!m || m.le || m.bos.length === 0) {
-    total = sumByBo[spKey] || 0;                       // vật tư lẻ / không có mapping
-  } else {
-    for (const bo of m.bos) total += (sumByBo[bo] || 0); // cộng dồn các bộ chứa san_pham
-  }
-  return total / Math.max(1, soThangDat);              // chia số tháng của cửa sổ
 }
 
 // backtest_goi_y (sql/26) quét sv + hoá đơn + sale_target: ấm ~2–3s, nhưng khi cache DB nguội
@@ -1099,37 +1035,6 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     return dict.list
       .filter((b: any) => b.active && !b.is_test)
       .map((b: any) => ({ bu: b.bu_code, ten_bu: b.ten_bu, bu_code: b.bu_code }));
-  },
-
-  // Soi TB KH cho 1 vật tư: nhánh lẻ/bộ, danh sách bộ, Σ từng bộ, và TB cuối.
-  async debugTbKh(supa, _u, [maBravo, mien]) {
-    const mm = mien || "MB";
-    const { data: p } = await supa.schema("shared").from("dm_vat_tu")
-      .select("ma_bravo, san_pham").eq("ma_bravo", maBravo).maybeSingle();
-    if (!p) return { error: "Không thấy ma_bravo=" + maBravo };
-    const cfg = await getKConfig(supa);
-    const khC = khCount(cfg), khO = khOffset(cfg);
-    const spBoMap = await loadSpBoMap(supa);
-    const sumByBo = await saleTargetSumByBo(supa, mm, khC, khO);
-    const spKey = normKey(p.san_pham);
-    const m = spBoMap[spKey];
-    const detail: Record<string, number> = {};
-    if (!m || m.le || m.bos.length === 0) {
-      detail[spKey] = sumByBo[spKey] || 0;
-    } else {
-      for (const bo of m.bos) detail[bo] = sumByBo[bo] || 0;
-    }
-    return {
-      ma_bravo: p.ma_bravo, san_pham: p.san_pham, mien: mm,
-      so_thang_dat: khC, leadtime_thang: khO, months: planMonthsKH(khC, khO),
-      co_trong_mapping: !!m,
-      nhanh: (!m || m.le) ? "vật tư lẻ / không mapping" : "bộ",
-      cac_bo: m ? m.bos : [],
-      tong_theo_bo_3thang: detail,       // Σ các tháng cửa sổ của từng khoá đã tra
-      tb_kh_3_thang: Math.round(tbKh3Thang(p, sumByBo, spBoMap, khC)),
-      so_key_sumByBo: Object.keys(sumByBo).length,
-      vai_key_mau: Object.keys(sumByBo).slice(0, 8),
-    };
   },
 
   async refreshIndicators(supa, u) {
@@ -1937,15 +1842,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   // ---- Danh sách PO của đợt (app_order.order_session_po) ----
   // Mua hàng thêm/xóa PO khi đợt APPROVED (hoặc COMPLETED), rồi "Hoàn thành đợt" (cần >= 1 PO).
   async listSessionPOs(supa, u, [sessionId]) {
-    const { data, error } = await supa.schema("app_order").from("order_session_po")
-      .select("po_id, po, de_nghi_mua_hang, ghi_chu, tao_boi, tao_luc")
-      .eq("session_id", sessionId).order("tao_luc", { ascending: true });
-    if (error) throw new Error(error.message);
-    return (data || []).map((r) => ({
-      po_id: String(r.po_id), po: r.po || "", de_nghi_mua_hang: r.de_nghi_mua_hang || "",
-      ghi_chu: r.ghi_chu || "", tao_boi: r.tao_boi || "",
-      tao_luc: r.tao_luc ? new Date(r.tao_luc).toISOString() : "",
-    }));
+    await assertSessionReadable(supa, u, sessionId);
+    return await docPOs(supa, sessionId);
   },
 
   async addSessionPO(supa, u, [sessionId, input]) {
@@ -1964,7 +1862,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     }
     await syncPoSummary(supa, sessionId);
     await audit(supa, u.username, "PO_ADD", sessionId, "PO: " + po + (dm ? " · DM: " + dm : ""));
-    return { ok: true, trang_thai: s.trang_thai, pos: await H.listSessionPOs(supa, u, [sessionId]) };
+    return { ok: true, trang_thai: s.trang_thai, pos: await docPOs(supa, sessionId) };
   },
 
   // Sửa số PO / DM / ghi chú của 1 PO đã có. Mua hàng, Manager, Admin.
@@ -1992,7 +1890,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if ((old.de_nghi_mua_hang || "") !== dm) diff.push("DM: " + (old.de_nghi_mua_hang || "-") + " → " + (dm || "-"));
     if ((old.ghi_chu || "") !== note) diff.push("Ghi chú: " + (old.ghi_chu || "-") + " → " + (note || "-"));
     if (diff.length) await audit(supa, u.username, "PO_UPDATE", sessionId, diff.join(" · "));
-    return { ok: true, pos: await H.listSessionPOs(supa, u, [sessionId]) };
+    return { ok: true, pos: await docPOs(supa, sessionId) };
   },
 
   async deleteSessionPO(supa, u, [sessionId, poId]) {
@@ -2010,7 +1908,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (error) throw new Error(error.message);
     await syncPoSummary(supa, sessionId);
     await audit(supa, u.username, "PO_DELETE", sessionId, "PO: " + target.po);
-    return { ok: true, trang_thai: s.trang_thai, pos: await H.listSessionPOs(supa, u, [sessionId]) };
+    return { ok: true, trang_thai: s.trang_thai, pos: await docPOs(supa, sessionId) };
   },
 
   // Mua hàng chốt: APPROVED → COMPLETED. Cần >= 1 PO.
@@ -2033,7 +1931,9 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   },
 
   async exportOrderData(supa, u, [sessionId]) {
-    const res = await buildExportData(supa, sessionId);
+    await assertSessionReadable(supa, u, sessionId);
+    // Đợt nhiều nhóm: chỉ xuất các mã người này thấy trên màn hình.
+    const res = await buildExportData(supa, sessionId, makeVisibleFilter(u.role, await getGrants(supa, u)));
     await audit(supa, u.username, "EXPORT", sessionId, res.rows.length + " SKU");
     return res;
   },
@@ -2042,7 +1942,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     filter = filter || {};
     let q = supa.schema("app_order").from("audit_log").select("*").order("timestamp", { ascending: false })
       .limit(Math.min(Number(filter.limit) || 200, 200));
-    if (u.role === "AM") q = q.eq("username", u.username);
+    // Màn Nhật ký chỉ dành cho Admin; vai trò khác chỉ đọc được nhật ký của chính mình.
+    if (u.role !== "ADMIN") q = q.eq("username", u.username);
     if (filter.action && filter.action !== "ALL") q = q.eq("action", filter.action);
     if (filter.username) q = q.ilike("username", "%" + filter.username + "%");
     const { data } = await q;
@@ -2199,6 +2100,19 @@ async function loadPurchasableSession(supa: SupabaseClient, u: any, sessionId: s
   if (s.trang_thai !== "APPROVED" && s.trang_thai !== "COMPLETED")
     throw new Error("Chỉ nhập PO khi đợt đã được duyệt (APPROVED)");
   return s;
+}
+
+// Danh sách PO của 1 đợt. Người gọi tự kiểm quyền trước.
+async function docPOs(supa: SupabaseClient, sessionId: string): Promise<any[]> {
+  const { data, error } = await supa.schema("app_order").from("order_session_po")
+    .select("po_id, po, de_nghi_mua_hang, ghi_chu, tao_boi, tao_luc")
+    .eq("session_id", sessionId).order("tao_luc", { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data || []).map((r) => ({
+    po_id: String(r.po_id), po: r.po || "", de_nghi_mua_hang: r.de_nghi_mua_hang || "",
+    ghi_chu: r.ghi_chu || "", tao_boi: r.tao_boi || "",
+    tao_luc: r.tao_luc ? new Date(r.tao_luc).toISOString() : "",
+  }));
 }
 
 // Ghi cột tóm tắt order_sessions.po / de_nghi_mua_hang ("PO1; PO2") từ order_session_po,
@@ -2371,7 +2285,8 @@ async function findCurrentSession(supa: SupabaseClient, u: any, mienHint: string
 
 // ---------- email thông báo bước duyệt (best-effort, SMTP nội bộ) ----------
 // Dựng dữ liệu xuất Excel cho 1 đợt (session + rows). Dùng cho H.exportOrderData và link Excel.
-async function buildExportData(supa: SupabaseClient, sessionId: string) {
+// visible: lọc mã theo quyền người xuất. Mã đã bỏ khỏi danh mục thì không rõ nhóm, vẫn giữ.
+async function buildExportData(supa: SupabaseClient, sessionId: string, visible: ((r: any) => boolean) | null = null) {
   const { data: session } = await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle();
   if (!session) throw new Error("Không tìm thấy đợt");
 
@@ -2415,7 +2330,10 @@ async function buildExportData(supa: SupabaseClient, sessionId: string) {
   }
 
   const dmVal = session.de_nghi_mua_hang || "", poVal = session.po || "";
-  const rows = (items || []).map((it) => {
+  const rows = (items || []).filter((it) => {
+    const p = pMap[maKey(it.ma_bravo)];
+    return !visible || !p || visible(p);
+  }).map((it) => {
     const p = pMap[maKey(it.ma_bravo)] || {};
     const s = stockMap[maKey(it.ma_bravo)] || {};
     const ind = indicatorMap[maKey(it.ma_bravo)] || {};
