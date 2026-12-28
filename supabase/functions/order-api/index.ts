@@ -564,24 +564,31 @@ async function assertSessionScope(supa: SupabaseClient, u: any, session: any): P
   throw new Error("Đợt thuộc nhóm sản phẩm " + session.nhom_san_pham + " — ngoài phạm vi phụ trách của bạn");
 }
 
-// Chặn đọc đợt ngoài phạm vi (xuất Excel, xem PO). Cùng luật với danh sách đợt (listSessions):
-// AM theo miền và BU; PM theo scope; mọi vai trò theo users.nhom_san_pham nếu có.
+// Lý do đợt nằm ngoài phạm vi đọc của người dùng; "" = được đọc. Cùng luật miền, BU, nhóm với danh sách
+// đợt (listSessions): AM theo miền và BU; PM theo scope; mọi vai trò theo users.nhom_san_pham nếu có.
+// Không xét trạng thái đợt: danh sách ẩn bớt trạng thái theo vai trò, còn người vừa từ chối đợt vẫn xem lại được.
+async function outOfScopeReason(supa: SupabaseClient, u: any, s: any, grants: any): Promise<string> {
+  if (u.role === "AM") {
+    if (!amCovers(u, s.mien)) return "Bạn không phụ trách miền " + s.mien;
+    const bus = parseScope(grants.bu);
+    if (bus.size && !bus.has("all") && !bus.has(toBuCode(await loadBuDict(supa), s.bu)))
+      return "Đợt thuộc BU khác — ngoài phạm vi phụ trách của bạn";
+  }
+  const mine = parseScope([grants.nhom_san_pham, u.role === "PM" ? grants.scope : ""].filter(Boolean).join(";"));
+  const groups = [...parseScope(s.nhom_san_pham)];
+  if (mine.size && groups.length && !groups.some((g) => mine.has(g)))
+    return "Đợt thuộc nhóm sản phẩm " + s.nhom_san_pham + " — ngoài phạm vi phụ trách của bạn";
+  return "";
+}
+
+// Chặn đọc đợt ngoài phạm vi (xuất Excel, xem PO).
 async function assertSessionReadable(supa: SupabaseClient, u: any, sessionId: string): Promise<void> {
   const { data: s, error } = await supa.schema("app_order").from("order_sessions")
     .select("mien, bu, nhom_san_pham").eq("session_id", sessionId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!s) throw new Error("Không tìm thấy đợt");
-  if (u.role === "AM" && !amCovers(u, s.mien)) throw new Error("Bạn không phụ trách miền " + s.mien);
-  const grants = await getGrants(supa, u);
-  if (u.role === "AM") {
-    const bus = parseScope(grants.bu);
-    if (bus.size && !bus.has("all") && !bus.has(toBuCode(await loadBuDict(supa), s.bu)))
-      throw new Error("Đợt thuộc BU khác — ngoài phạm vi phụ trách của bạn");
-  }
-  const mine = parseScope([grants.nhom_san_pham, u.role === "PM" ? grants.scope : ""].filter(Boolean).join(";"));
-  const groups = [...parseScope(s.nhom_san_pham)];
-  if (mine.size && groups.length && !groups.some((g) => mine.has(g)))
-    throw new Error("Đợt thuộc nhóm sản phẩm " + s.nhom_san_pham + " — ngoài phạm vi phụ trách của bạn");
+  const reason = await outOfScopeReason(supa, u, s, await getGrants(supa, u));
+  if (reason) throw new Error(reason);
 }
 
 // Danh mục đặt hàng = các dòng dm_vat_tu được ADMIN tích chọn (dat_hang = true).
@@ -1422,7 +1429,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     ]);
 
     let session: any = sessionRaw;
-    if (session && u.role === "AM" && !amCovers(u, session.mien)) session = null;
+    // Đợt ngoài phạm vi: coi như không chọn đợt, màn lùi về bảng thông tin.
+    if (session && await outOfScopeReason(supa, u, session, grants)) session = null;
 
     // Cấu hình công thức: nếu đang xem 1 đợt -> dùng cấu hình CÓ HIỆU LỰC tại thời điểm mở đợt
     // (theo log), để xem lại đợt cũ đúng công thức. Bảng thông tin (không đợt) -> cấu hình hiện hành.
@@ -2078,7 +2086,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     return { fy, fys, sessions: outSessions, rows, prev };
   },
 
-  async resolveAuditMeta(supa) {
+  async resolveAuditMeta(supa, u) {
+    if (u.role !== "ADMIN") throw new Error("Chỉ Admin được xem nhật ký");
     const { data: users } = await supa.schema("shared").from("users").select("username, ho_va_ten");
     const { data: sessions } = await supa.schema("app_order").from("order_sessions").select("session_id, ten_dot, mien");
     const userMap: Record<string, string> = {}, sessMap: Record<string, any> = {};
