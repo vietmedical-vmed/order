@@ -175,13 +175,19 @@ function normalizeCfg(raw: any) {
   };
 }
 
+// Dữ liệu của 1 truy vấn. Đọc hỏng thì báo lỗi, không coi là "không có dữ liệu".
+function lay(r: { data: any; error: any }, ten: string): any {
+  if (r.error) throw new Error(`Đọc ${ten}: ${r.error.message}`);
+  return r.data;
+}
+
 // PM lưu cấu hình: giữ nguyên mọi giá trị hiện hành, chỉ lấy so_thang_dat / safety_stock
 // của các nhóm thuộc scope PM từ dữ liệu gửi lên (ô trống = xoá override -> dùng mặc định).
 async function mergePmConfig(supa: SupabaseClient, u: any, input: any) {
   const scope = parseScope((await getGrants(supa, u)).scope);
   if (!scope.size) throw new Error("Tài khoản PM chưa được gán nhóm sản phẩm (scope)");
-  const { data } = await supa.schema("app_order").from("app_config").select("value").eq("key", "goi_y").maybeSingle();
-  const raw = data?.value || {};
+  // Đọc hỏng mà coi là trống thì bản lưu sẽ mất cấu hình của mọi nhóm khác.
+  const raw = lay(await supa.schema("app_order").from("app_config").select("value").eq("key", "goi_y").maybeSingle(), "cấu hình")?.value || {};
   const base = normalizeCfg(raw);
   const groups: Record<string, any> = {};
   for (const [g, e] of Object.entries(base.groups)) groups[g] = { ...(e as any) };
@@ -206,7 +212,7 @@ async function mergePmConfig(supa: SupabaseClient, u: any, input: any) {
 }
 
 async function getKConfig(supa: SupabaseClient) {
-  const { data } = await supa.schema("app_order").from("app_config").select("value").eq("key", "goi_y").maybeSingle();
+  const data = lay(await supa.schema("app_order").from("app_config").select("value").eq("key", "goi_y").maybeSingle(), "cấu hình");
   return normalizeCfg(data?.value);
 }
 
@@ -215,15 +221,15 @@ async function getKConfig(supa: SupabaseClient) {
 // (vd đợt cũ tạo trước khi bật tính năng log) -> fallback về cấu hình hiện hành.
 async function getConfigAt(supa: SupabaseClient, atTime?: string | null) {
   if (atTime) {
-    const { data, error } = await supa
+    const data = lay(await supa
       .schema("app_order").from("order_config_log")
       .select("value")
       .eq("cfg_key", "goi_y")
       .lte("created_at", atTime)
       .order("created_at", { ascending: false })
       .limit(1)
-      .maybeSingle();
-    if (!error && data && data.value) return normalizeCfg(data.value);
+      .maybeSingle(), "lịch sử cấu hình");
+    if (data && data.value) return normalizeCfg(data.value);
   }
   return await getKConfig(supa);
 }
@@ -509,10 +515,11 @@ function normalizeGroups(v: any): string {
 //  - MANAGER / ADMIN: xem tất cả
 // Đọc bu/scope trực tiếp từ users để không phụ thuộc token cũ & cập nhật tức thì.
 async function getGrants(supa: SupabaseClient, u: any): Promise<{ bu: string; scope: string; nhom_san_pham: string }> {
-  const [{ data }, dict] = await Promise.all([
-    supa.schema("shared").from("users").select("bu, scope, nhom_san_pham").ilike("username", u.username).maybeSingle(),
+  const [r, dict] = await Promise.all([
+    supa.schema("shared").from("users").select("bu, scope, nhom_san_pham").eq("username", u.username).maybeSingle(),
     loadBuDict(supa),
   ]);
+  const data = lay(r, "phân quyền");   // bỏ qua lỗi thì mất giới hạn nhóm sản phẩm
   // ADMIN/MANAGER/PURCHASING: không giới hạn BU/scope, nhưng VẪN giới hạn nhom_san_pham nếu có.
   const nsp = (data && data.nhom_san_pham) || "";
   if (u.role === "ADMIN" || u.role === "MANAGER" || u.role === "PURCHASING") return { bu: "", scope: "", nhom_san_pham: nsp };
@@ -675,7 +682,7 @@ async function resolveStockCycledate(
   let q = supa.schema("app_order").from("stock").select("cycledate").in("mien", mienVariants(mien))
     .order("cycledate", { ascending: false }).limit(1);
   if (ngayMo) q = q.lt("cycledate", ngayMo);
-  const { data } = await q.maybeSingle();
+  const data = lay(await q.maybeSingle(), "ngày tồn kho");
   return data && data.cycledate ? String(data.cycledate) : "";
 }
 
@@ -784,8 +791,8 @@ async function cshOwnerOptions(supa: SupabaseClient, mien: string) {
 
 // Ngày cycledate mới nhất trong bảng stock (dùng cho chú thích "tồn kho cập nhật đến…").
 async function latestCycledate(supa: SupabaseClient): Promise<string> {
-  const { data } = await supa
-    .schema("app_order").from("stock").select("cycledate").order("cycledate", { ascending: false }).limit(1).maybeSingle();
+  const data = lay(await supa
+    .schema("app_order").from("stock").select("cycledate").order("cycledate", { ascending: false }).limit(1).maybeSingle(), "ngày tồn kho");
   return data && data.cycledate ? String(data.cycledate).slice(0, 10) : "";
 }
 
@@ -1157,12 +1164,12 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   // Lịch sử các phiên bản cấu hình công thức (mới nhất trước).
   async listConfigLog(supa, u, [limit]) {
     if (u.role !== "ADMIN") throw new Error("Chỉ Admin được xem lịch sử cấu hình");
-    const { data } = await supa
+    const data = lay(await supa
       .schema("app_order").from("order_config_log")
       .select("id, value, created_at, created_by")
       .eq("cfg_key", "goi_y")
       .order("created_at", { ascending: false })
-      .limit(Math.min(Number(limit) || 50, 200));
+      .limit(Math.min(Number(limit) || 50, 200)), "lịch sử cấu hình");
     return (data || []).map((r: any) => ({
       id: String(r.id),
       created_at: r.created_at ? new Date(r.created_at).toISOString() : "",
@@ -1276,8 +1283,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       const mas = list.map((c: any) => c && c.ma_bravo).filter(Boolean);
       const grpOf: Record<string, string> = {};
       for (let i = 0; i < mas.length; i += 200) {
-        const { data } = await supa.schema("shared").from("dm_vat_tu")
-          .select("ma_bravo, nhom_san_pham").in("ma_bravo", mas.slice(i, i + 200));
+        const data = lay(await supa.schema("shared").from("dm_vat_tu")
+          .select("ma_bravo, nhom_san_pham").in("ma_bravo", mas.slice(i, i + 200)), "nhóm sản phẩm");
         (data || []).forEach((v: any) => { grpOf[v.ma_bravo] = normGroup(v.nhom_san_pham); });
       }
       list = list.filter((c: any) => c && scope.has(grpOf[c.ma_bravo] || ""));
@@ -1325,8 +1332,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     // Mua hàng: đợt đang duyệt (theo dõi) + đã duyệt (chờ nhập PO) + hoàn thành.
     if (u.role === "PURCHASING") q = q.in("trang_thai", ["SUBMITTED", "PM_APPROVED", "APPROVED", "COMPLETED", "CLOSED"]);
     if (filter.status && filter.status !== "ALL") q = q.eq("trang_thai", filter.status);
-    const { data: sessions } = await q;
-    let list = sessions || [];
+    let list = lay(await q, "danh sách đợt") || [];
     // BU filter theo bu_code (order_sessions.bu lưu mã; dữ liệu cũ tên dài vẫn quy về mã qua alias).
     const dict = await loadBuDict(supa);
     const buFilter = toBuCode(dict, (u.role === "AM" && u.bu) ? u.bu : filter.bu);
@@ -1421,7 +1427,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     // (san_pham cho %SD nay lay trong usage_agg -> khong con loadSanPhamMap)
     const [sessionRaw, products0, grants, boDisplay, boDong] = await Promise.all([
       sessionId
-        ? supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle().then(r => r.data || null)
+        ? supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle().then(r => lay(r, "đợt") || null)
         : Promise.resolve(null),
       fetchProducts(supa),
       getGrants(supa, u),
@@ -1469,7 +1475,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         stockMapFor(supa, effMien, ngayMo),
         loadCachedIndicators(supa, effMien),
         resolveStockCycledate(supa, effMien, ngayMo),
-        session ? supa.schema("app_order").from("order_items").select("*").eq("session_id", session.session_id).then(r => r.data || []) : Promise.resolve([]),
+        session ? docDongDot(supa, session.session_id) : Promise.resolve([]),
         needCsh ? cshStockMapFor(supa, effMien, ngayMo) : Promise.resolve(null),
         otherMien ? stockMapFor(supa, otherMien, ngayMo) : Promise.resolve(null),
         otherMien ? loadCachedIndicators(supa, otherMien) : Promise.resolve(null),
@@ -1487,7 +1493,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         stockMapFor(supa, "ALL"),
         loadCachedIndicators(supa, "ALL"),
         latestCycledate(supa),
-        session ? supa.schema("app_order").from("order_items").select("*").eq("session_id", session.session_id).then(r => r.data || []) : Promise.resolve([]),
+        session ? docDongDot(supa, session.session_id) : Promise.resolve([]),
       ]);
       stockMap = sm; indicatorMap = ind; stockAsof = sa;
       (its as any[]).forEach((r) => { itemMap[maKey(r.ma_bravo)] = r; });
@@ -1959,8 +1965,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (u.role !== "ADMIN") q = q.eq("username", u.username);
     if (filter.action && filter.action !== "ALL") q = q.eq("action", filter.action);
     if (filter.username) q = q.ilike("username", "%" + filter.username + "%");
-    const { data } = await q;
-    return (data || []).map((l) => ({
+    return (lay(await q, "nhật ký") || []).map((l: any) => ({
       log_id: String(l.log_id || ""),
       timestamp: l.timestamp ? new Date(l.timestamp).toISOString() : "",
       username: String(l.username || ""), action: String(l.action || ""),
@@ -2093,11 +2098,11 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
   async resolveAuditMeta(supa, u) {
     if (u.role !== "ADMIN") throw new Error("Chỉ Admin được xem nhật ký");
-    const { data: users } = await supa.schema("shared").from("users").select("username, ho_va_ten");
-    const { data: sessions } = await supa.schema("app_order").from("order_sessions").select("session_id, ten_dot, mien");
+    const users = lay(await supa.schema("shared").from("users").select("username, ho_va_ten"), "người dùng");
+    const sessions = lay(await supa.schema("app_order").from("order_sessions").select("session_id, ten_dot, mien"), "danh sách đợt");
     const userMap: Record<string, string> = {}, sessMap: Record<string, any> = {};
-    (users || []).forEach((u) => { userMap[String(u.username).toLowerCase()] = String(u.ho_va_ten || ""); });
-    (sessions || []).forEach((s) => { sessMap[String(s.session_id)] = { ten_dot: s.ten_dot, mien: s.mien }; });
+    (users || []).forEach((u: any) => { userMap[String(u.username).toLowerCase()] = String(u.ho_va_ten || ""); });
+    (sessions || []).forEach((s: any) => { sessMap[String(s.session_id)] = { ten_dot: s.ten_dot, mien: s.mien }; });
     return { userMap, sessMap };
   },
 };
@@ -2266,8 +2271,7 @@ async function findCurrentSession(supa: SupabaseClient, u: any, mienHint: string
   else if (u.role === "MANAGER") q = q.in("trang_thai", ["SUBMITTED", "PM_APPROVED", "APPROVED", "COMPLETED"]);
   else if (u.role === "PURCHASING") q = q.in("trang_thai", ["SUBMITTED", "PM_APPROVED", "APPROVED", "COMPLETED"]);
   if (mienHint && mienHint !== "ALL" && (u.role !== "AM" || amCovers(u, mienHint))) q = q.eq("mien", mienHint);
-  const { data } = await q;
-  let cands = data || [];
+  let cands: any[] = lay(await q, "danh sách đợt") || [];
   // Lọc nhóm SP: PM theo scope, mọi role theo users.nhom_san_pham nếu có.
   const grants = await getGrants(supa, u);
   const nspRaw = [grants.nhom_san_pham, u.role === "PM" ? grants.scope : ""].filter(Boolean).join(";");
@@ -2301,14 +2305,14 @@ async function findCurrentSession(supa: SupabaseClient, u: any, mienHint: string
 // Dựng dữ liệu xuất Excel cho 1 đợt (session + rows). Dùng cho H.exportOrderData và link Excel.
 // visible: lọc mã theo quyền người xuất. Mã đã bỏ khỏi danh mục thì không rõ nhóm, vẫn giữ.
 async function buildExportData(supa: SupabaseClient, sessionId: string, visible: ((r: any) => boolean) | null = null) {
-  const { data: session } = await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle();
+  const session = lay(await supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle(), "đợt");
   if (!session) throw new Error("Không tìm thấy đợt");
 
   const mienExp = session.mien;
   const ngayMoExp = session.ngay_mo || null;
   const cfg = await getConfigAt(supa, ngayMoExp);
   const [items, prods, stockMap0, indicatorMap] = await Promise.all([
-    supa.schema("app_order").from("order_items").select("*").eq("session_id", sessionId).then((r) => r.data || []),
+    docDongDot(supa, sessionId),
     fetchProducts(supa),
     stockMapFor(supa, mienExp, ngayMoExp),
     loadCachedIndicators(supa, mienExp),
@@ -2563,12 +2567,12 @@ async function notifyEvent(
 // MANAGER_UPDATE (cùng người nhận như MANAGER_APPROVE) kèm danh sách "mã: cũ -> mới".
 // Mail chỉ dùng ASCII cho ký hiệu (->, ...) vì webmail caotoc24 hiển thị kém ký tự đặc biệt.
 async function notifyQtyUpdate(supa: SupabaseClient, u: any, sessionId: string, oldQty: Record<string, number>) {
-  const [{ data: session }, { data: after }] = await Promise.all([
-    supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle(),
-    supa.schema("app_order").from("order_items").select("ma_bravo, sl_dat_hang").eq("session_id", sessionId),
+  const [session, after] = await Promise.all([
+    supa.schema("app_order").from("order_sessions").select("*").eq("session_id", sessionId).maybeSingle().then((r) => lay(r, "đợt")),
+    docDongDot(supa, sessionId, "ma_bravo, sl_dat_hang"),
   ]);
   if (!session) return;
-  const changed = (after || [])
+  const changed = after
     .map((r: any) => ({ ma: r.ma_bravo, from: oldQty[r.ma_bravo] || 0, to: num(r.sl_dat_hang) }))
     .filter((c) => c.from !== c.to);
   if (!changed.length) return;

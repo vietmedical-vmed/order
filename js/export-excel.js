@@ -80,7 +80,7 @@ async function exportCatalogToExcel() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Bảng thông tin');
     const mien = state.mien || 'ALL';
-    const fname = `bang-thong-tin_${mien}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const fname = `bang-thong-tin_${mien}_${new Date().toLocaleDateString('sv-SE')}.xlsx`;
     XLSX.writeFile(wb, fname);
     toast(`Đã xuất ${rows.length} dòng ra Excel (.xlsx)`);
   } catch (e) {
@@ -160,7 +160,7 @@ async function exportSessionToExcel(session) {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Đặt hàng');
     const se = data.session || sess;
-    const fname = `dat-hang_${String(se.ten_dot || 'dot').replace(/\s+/g, '-')}_${se.mien || ''}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const fname = `dat-hang_${String(se.ten_dot || 'dot').replace(/\s+/g, '-')}_${se.mien || ''}_${new Date().toLocaleDateString('sv-SE')}.xlsx`;
     XLSX.writeFile(wb, fname);
     toast(`Đã xuất ${rows.length} dòng ra Excel (.xlsx)`);
   } catch (e) {
@@ -199,7 +199,7 @@ function exportSessionByRegion(XLSX, data, sess, rows) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Đặt hàng');
   const se = data.session || sess;
-  const fname = `dat-hang_${String(se.ten_dot || 'dot').replace(/\s+/g, '-')}_${se.mien || ''}_2-mien_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const fname = `dat-hang_${String(se.ten_dot || 'dot').replace(/\s+/g, '-')}_${se.mien || ''}_2-mien_${new Date().toLocaleDateString('sv-SE')}.xlsx`;
   XLSX.writeFile(wb, fname);
   toast(`Đã xuất ${rows.length} dòng ra Excel (.xlsx), số tồn / tiêu thụ tách 2 miền`);
 }

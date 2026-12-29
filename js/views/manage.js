@@ -454,7 +454,7 @@ async function exportManageList() {
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Danh sách đợt');
-    XLSX.writeFile(wb, `danh-sach-dot_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `danh-sach-dot_${new Date().toLocaleDateString('sv-SE')}.xlsx`);
     toast(`Đã xuất ${list.length} đợt ra Excel`);
   } catch (e) {
     toast(e.message, 'error');
