@@ -2,10 +2,8 @@
 """
 set_password.py — Đặt / đổi mật khẩu 1 user trên bảng users DÙNG CHUNG.
 
-Mặc định khớp scheme hiện tại của bảng (cột salt để TRỐNG):
-    password_hash = SHA-256(password)          [--no-salt, mặc định]
-Nếu muốn có salt (bảo mật hơn) thì thêm --with-salt:
-    password_hash = SHA-256(salt + ":" + password)
+Mật khẩu chỉ đặt qua hàm database shared.dat_mat_khau (tối thiểu 8 ký tự).
+Script không tự băm và không đọc, không ghi cột hash nào.
 
   set -a; source .env; set +a
   python set_password.py --user ctch_north --password matkhau123
@@ -13,22 +11,20 @@ Nếu muốn có salt (bảo mật hơn) thì thêm --with-salt:
   python set_password.py --user admin --password ... --create \
       --ho-va-ten "Quản trị" --role admin --mien BOTH
 
-LƯU Ý: đây là bảng DÙNG CHUNG nhiều app — giữ đúng scheme để không phá app khác.
+LƯU Ý: đây là bảng DÙNG CHUNG nhiều app — mật khẩu mới có hiệu lực ở mọi app.
 """
-import os, argparse, hashlib, secrets
+import os, argparse
 from supabase import create_client
 
-def hash_no_salt(password):
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+MIN_PASSWORD = 8  # bằng mức trong shared.dat_mat_khau
 
-def hash_salted(password, salt):
-    return hashlib.sha256((salt + ":" + password).encode("utf-8")).hexdigest()
+def dat_mat_khau(supa, username, password):
+    supa.schema("shared").rpc("dat_mat_khau", {"p_username": username, "p_mat_khau": password}).execute()
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--user", required=True)
     ap.add_argument("--password", required=True)
-    ap.add_argument("--with-salt", action="store_true", help="dùng salt (mặc định salt trống)")
     ap.add_argument("--create", action="store_true")
     ap.add_argument("--ho-va-ten", default="")
     ap.add_argument("--role", default="area_manager",
@@ -36,29 +32,27 @@ def main():
     ap.add_argument("--mien", default="MB", choices=["MB", "MN", "BOTH"])
     ap.add_argument("--scope", default="")
     args = ap.parse_args()
-    if len(args.password) < 6:
-        raise SystemExit("Mật khẩu tối thiểu 6 ký tự")
+    if len(args.password) < MIN_PASSWORD:
+        raise SystemExit(f"Mật khẩu tối thiểu {MIN_PASSWORD} ký tự")
 
     supa = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     uname = args.user.strip().lower()
 
-    if args.with_salt:
-        salt = secrets.token_hex(16)
-        h = hash_salted(args.password, salt)
-    else:
-        salt = ""
-        h = hash_no_salt(args.password)
-
     existing = supa.schema("shared").table("users").select("username").eq("username", uname).execute().data
     if existing:
-        supa.schema("shared").table("users").update({"password_hash": h, "salt": salt}).eq("username", uname).execute()
-        print(f"✓ Đã đổi mật khẩu cho {uname} (salt={'có' if salt else 'trống'})")
+        dat_mat_khau(supa, uname, args.password)
+        print(f"✓ Đã đổi mật khẩu cho {uname}")
     elif args.create:
         supa.schema("shared").table("users").insert({
             "username": uname, "ho_va_ten": args.ho_va_ten or uname,
-            "password_hash": h, "salt": salt,
             "role": args.role, "mien": args.mien, "scope": args.scope, "active": True,
         }).execute()
+        try:
+            dat_mat_khau(supa, uname, args.password)
+        except Exception:
+            # Bỏ dòng vừa thêm để tạo lại được; đã có mật khẩu thì không xoá
+            supa.schema("shared").table("users").delete().eq("username", uname).is_("mat_khau_bam", "null").execute()
+            raise
         print(f"✓ Đã tạo user {uname} (role={args.role}, mien={args.mien})")
     else:
         raise SystemExit(f"Không tìm thấy user {uname}. Thêm --create để tạo mới.")

@@ -2,9 +2,9 @@
 """
 migrate.py — Nạp dữ liệu nghiệp vụ từ export Google Sheets vào Supabase.
 
-Chuẩn bị: từ Google Sheet đang chạy, export 5 tab ra .xlsx (File → Download → xlsx)
+Chuẩn bị: từ Google Sheet đang chạy, export 4 tab ra .xlsx (File → Download → xlsx)
 hoặc từng .csv. Đặt tên tab đúng như CONFIG.SHEETS cũ:
-  Users, Products, OrderSessions, OrderItems, AuditLog
+  Products, OrderSessions, OrderItems, AuditLog
 rồi trỏ SOURCE_XLSX vào file đó.
 
 Chạy:
@@ -14,6 +14,8 @@ Chạy:
 
 Lưu ý: KHÔNG hardcode key. Đọc từ biến môi trường:
   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+
+Script không nạp tài khoản: tạo ở Portal hoặc bằng set_password.py --create.
 """
 import os, sys, math, argparse
 import pandas as pd
@@ -94,20 +96,9 @@ def main():
 
     if args.wipe:
         print("Xoá dữ liệu cũ...")
-        for t in ("order_items", "order_sessions", "audit_log", "products", "users"):
+        for t in ("order_items", "order_sessions", "audit_log", "products"):
             supa.table(t).delete().neq("__none__", "__none__").execute() if False else \
-                supa.table(t).delete().gte("username" if t == "users" else "ma_bravo" if t == "products" else "log_id" if t == "audit_log" else "item_id" if t == "order_items" else "session_id", "").execute()
-
-    # ---- USERS ----
-    print("USERS")
-    df = read_tab(xlsx, "Users")
-    users = rows_of(df, {
-        "username": "username", "ho_ten": "ho_ten",
-        "password_hash": "password_hash", "salt": "salt",
-        "role": "role", "mien": "mien", "active": "active",
-    }, transforms={"active": lambda v: to_bool(v), "username": lambda v: str(v).strip().lower() if v else v})
-    users = [u for u in users if u.get("username") and u.get("password_hash")]
-    upsert(supa, "users", users, on_conflict="username")
+                supa.table(t).delete().gte("ma_bravo" if t == "products" else "log_id" if t == "audit_log" else "item_id" if t == "order_items" else "session_id", "").execute()
 
     # ---- PRODUCTS ----
     print("PRODUCTS")
