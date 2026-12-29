@@ -137,7 +137,7 @@ function showLogin() {
     const newP2 = $('#pwNew2').value;
     $('#pwErr').textContent = '';
     if (!u || !oldP || !newP) return;
-    if (newP.length < 6) { $('#pwErr').textContent = 'Mật khẩu mới tối thiểu 6 ký tự'; return; }
+    if (newP.length < 8) { $('#pwErr').textContent = 'Mật khẩu mới tối thiểu 8 ký tự'; return; }
     if (newP !== newP2) { $('#pwErr').textContent = 'Nhập lại mật khẩu mới không khớp'; return; }
     if (newP === oldP) { $('#pwErr').textContent = 'Mật khẩu mới phải khác mật khẩu hiện tại'; return; }
     $('#pwBtn').disabled = true;

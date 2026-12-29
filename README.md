@@ -131,8 +131,8 @@ Sau khi nạp dữ liệu mới, bấm "Tính lại chỉ số" để cập nh�
   Đo thời gian bằng `set role service_role;` khi cache nguội.
 - **`pg-safeupdate`** bật trên DB: mọi `DELETE` / `UPDATE` phải có `WHERE`.
 - **`shared.users.active`** có thể NULL: luôn lọc `active !== false`, không dùng `.eq("active", true)`.
-- **Mật khẩu**: v1 = `SHA-256(password)` hoặc `SHA-256(salt + ":" + password)`; v2 = PBKDF2-SHA256
-  210k vòng (`password_hash_v2`), lazy upgrade khi đăng nhập.
+- **Mật khẩu**: chỉ kiểm qua `shared.kiem_tra_mat_khau` và đặt qua `shared.dat_mat_khau` (tối thiểu 8 ký tự).
+  `order-login` không tự băm và không đọc hash.
 - **Token**: HMAC-SHA256, TTL 8 giờ, payload decode bằng `TextDecoder` UTF-8 (tránh lỗi tiếng Việt).
 - **Email**: nội dung chuyển về ASCII không dấu (webmail nội bộ không decode encoded-word).
 - **CORS**: chỉ `https://vietmedical-vmed.github.io` và `localhost` / `127.0.0.1`.

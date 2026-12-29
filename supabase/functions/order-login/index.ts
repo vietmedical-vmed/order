@@ -1,6 +1,6 @@
 // Edge Function: login
 //  POST { username, password } -> { token, user }
-//  - Verify password: SHA-256(salt + ":" + password) === password_hash  (giống Apps Script cũ)
+//  - Mật khẩu chỉ kiểm và đặt qua shared.kiem_tra_mat_khau, shared.dat_mat_khau; hàm này không đọc hash
 //  - Token = base64url(payload).base64url(hmacSHA256(payload, TOKEN_SECRET))
 //  - Payload chứa username, ho_ten, role, mien, exp (8h)
 //  Secrets cần set: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TOKEN_SECRET
@@ -32,77 +32,22 @@ function b64urlFromBytes(bytes: Uint8Array): string {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function b64urlToBytes(s: string): Uint8Array {
-  s = s.replace(/-/g, "+").replace(/_/g, "/");
-  while (s.length % 4) s += "=";
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 function b64urlFromStr(str: string): string {
   // UTF-8 an toàn cho tiếng Việt
   return b64urlFromBytes(enc.encode(str));
 }
 
-async function sha256Hex(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", enc.encode(input));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+const LOI_KIEM = "Không kiểm tra được mật khẩu, thử lại sau";
 
-function randomSaltHex(): string {
-  return [...crypto.getRandomValues(new Uint8Array(16))]
-    .map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// ---------- password_hash_v2: PBKDF2-HMAC-SHA256 (Web Crypto native, không thêm dependency
-// ngoài). Lazy migration: KHÔNG đụng password_hash/salt cũ (app khác dùng chung bảng `users`
-// vẫn chạy đúng); order-login tự nâng cấp cột password_hash_v2 khi verify qua scheme cũ thành
-// công. Format lưu: pbkdf2$<iterations>$<saltB64url>$<hashB64url> (tự mô tả, đổi iterations
-// sau này vẫn đọc được bản ghi cũ). ----------
-const PBKDF2_ITERATIONS = 210000; // khuyến nghị OWASP 2023 cho PBKDF2-HMAC-SHA256
-
-async function pbkdf2Bits(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
-    key, 256,
-  );
-  return new Uint8Array(bits);
-}
-async function hashPasswordV2(password: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const hash = await pbkdf2Bits(password, salt, PBKDF2_ITERATIONS);
-  return `pbkdf2$${PBKDF2_ITERATIONS}$${b64urlFromBytes(salt)}$${b64urlFromBytes(hash)}`;
-}
-async function verifyPasswordV2(password: string, stored: string): Promise<boolean> {
-  const parts = stored.split("$");
-  if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
-  const iterations = parseInt(parts[1], 10);
-  if (!Number.isFinite(iterations) || iterations <= 0) return false;
-  let salt: Uint8Array, expected: Uint8Array;
-  try { salt = b64urlToBytes(parts[2]); expected = b64urlToBytes(parts[3]); } catch { return false; }
-  const actual = await pbkdf2Bits(password, salt, iterations);
-  if (actual.length !== expected.length) return false;
-  let diff = 0; // so sánh constant-time, tránh timing attack
-  for (let i = 0; i < actual.length; i++) diff |= actual[i] ^ expected[i];
-  return diff === 0;
-}
-// Xác thực mật khẩu: verify ĐỒNG THỜI cả password_hash_v2 (PBKDF2) và password_hash (SHA-256).
-// Nếu v2 match nhưng legacy fail → hệ thống khác đã đổi password_hash → v2 stale → reject
-// (trả invalidV2=true để caller xóa v2 cũ, lần sau legacy match → lazy-upgrade v2 mới).
-// Nếu v2 fail nhưng legacy match → v2 chưa cập nhật → accept + trả viaLegacy=true để upgrade.
-async function verifyPassword(user: any, password: string): Promise<{ ok: boolean; viaLegacy: boolean; invalidV2: boolean }> {
-  const toHash = user.salt ? (user.salt + ":" + password) : password;
-  const legacyOk = (await sha256Hex(toHash)) === user.password_hash;
-  if (user.password_hash_v2) {
-    const v2Ok = await verifyPasswordV2(password, user.password_hash_v2);
-    if (v2Ok && legacyOk) return { ok: true, viaLegacy: false, invalidV2: false };
-    if (v2Ok && !legacyOk) return { ok: false, viaLegacy: false, invalidV2: true };
-    if (!v2Ok && legacyOk) return { ok: true, viaLegacy: true, invalidV2: false };
-    return { ok: false, viaLegacy: false, invalidV2: false };
+// null = không kiểm được (lỗi máy chủ), khác với false = sai mật khẩu
+async function kiemMatKhau(supa: SupabaseClient, username: string, matKhau: unknown): Promise<boolean | null> {
+  const { data, error } = await supa.schema("shared")
+    .rpc("kiem_tra_mat_khau", { p_username: username, p_mat_khau: String(matKhau) });
+  if (error) {
+    console.error("kiem_tra_mat_khau:", error.message);
+    return null;
   }
-  return { ok: legacyOk, viaLegacy: legacyOk, invalidV2: false };
+  return data === true;
 }
 
 // ---------- 5.2: rate-limit đăng nhập sai ----------
@@ -115,7 +60,8 @@ async function recordFailedLogin(supa: SupabaseClient, username: string, ip: str
 // nếu không "gia%" trúng tài khoản thật mà bộ đếm lại tính cho tên khác.
 // deno-lint-ignore no-explicit-any
 async function timUser(supa: SupabaseClient, uname: string): Promise<any> {
-  const { data } = await supa.schema("shared").from("users").select("*")
+  const { data } = await supa.schema("shared").from("users")
+    .select("username, role, scope, bu, mien, ho_va_ten, active")
     .ilike("username", uname.replace(/[\\%_*]/g, (c) => "\\" + c)).limit(20);
   const khop = (data ?? []).filter((r) => String(r.username).toLowerCase() === uname.toLowerCase());
   return khop.find((r) => r.username === uname) ?? (khop.length === 1 ? khop[0] : null);
@@ -135,8 +81,8 @@ async function handleChangePassword(supa: SupabaseClient, body: any, ip: string,
   if (!username || !oldPassword || !newPassword) {
     return json({ error: "Thiếu tài khoản, mật khẩu hiện tại hoặc mật khẩu mới" }, 400, cors);
   }
-  if (String(newPassword).length < 6) {
-    return json({ error: "Mật khẩu mới tối thiểu 6 ký tự" }, 400, cors);
+  if ([...String(newPassword)].length < 8) {
+    return json({ error: "Mật khẩu mới tối thiểu 8 ký tự" }, 400, cors);
   }
   if (String(oldPassword) === String(newPassword)) {
     return json({ error: "Mật khẩu mới phải khác mật khẩu hiện tại" }, 400, cors);
@@ -147,33 +93,29 @@ async function handleChangePassword(supa: SupabaseClient, body: any, ip: string,
   const ten = user?.username ?? uname;
   const lanThu = await ghiLanThu(supa, ten, ip);
   if (lanThu.khoa) return json({ error: LOI_KHOA }, 429, cors);
-  if (!user || !user.password_hash || user.active === false) {
+  if (!user || user.active === false) {
     await recordFailedLogin(supa, ten, ip);
     await new Promise((r) => setTimeout(r, 400)); // chống dò
     return json({ error: "Tài khoản hoặc mật khẩu hiện tại không đúng" }, 401, cors);
   }
-  const verify = await verifyPassword(user, oldPassword);
-  if (!verify.ok) {
+  const dung = await kiemMatKhau(supa, user.username, oldPassword);
+  if (dung === null) {
+    await lanThu.xoa(); // lỗi máy chủ, không tính là gõ sai
+    return json({ error: LOI_KIEM }, 500, cors);
+  }
+  if (!dung) {
     await recordFailedLogin(supa, ten, ip);
     await new Promise((r) => setTimeout(r, 400));
     return json({ error: "Tài khoản hoặc mật khẩu hiện tại không đúng" }, 401, cors);
   }
   await lanThu.xoa();
 
-  // users là bảng DÙNG CHUNG nhiều app -> giữ nguyên scheme salt cũ (app khác vẫn đọc
-  // password_hash/salt nên phải luôn cập nhật, dù order-login đã ưu tiên password_hash_v2):
-  //  - đang có salt   -> sinh salt mới (app khác vẫn đọc salt từ bản ghi nên chạy đúng)
-  //  - vốn không salt -> giữ không salt (tránh phá app chỉ hash SHA256(password))
-  let salt = user.salt || "";
-  if (salt) salt = randomSaltHex();
-  const newHash = await sha256Hex(salt ? (salt + ":" + newPassword) : newPassword);
-  // Ghi luôn password_hash_v2 cho mật khẩu mới -> app này dùng ngay scheme mạnh, không phải
-  // chờ thêm 1 vòng lazy-upgrade ở lần login kế tiếp.
-  const newHashV2 = await hashPasswordV2(newPassword);
-
-  const { error } = await supa.schema("shared").from("users")
-    .update({ password_hash: newHash, salt, password_hash_v2: newHashV2 }).eq("username", user.username);
-  if (error) return json({ error: error.message }, 500, cors);
+  const { error } = await supa.schema("shared")
+    .rpc("dat_mat_khau", { p_username: user.username, p_mat_khau: String(newPassword) });
+  if (error) {
+    console.error("dat_mat_khau:", error.message);
+    return json({ error: "Không đổi được mật khẩu, thử lại sau" }, 500, cors);
+  }
 
   await supa.schema("app_order").from("audit_log").insert({
     username: user.username, action: "CHANGE_PASSWORD", session_id: "", detail: "",
@@ -210,30 +152,23 @@ Deno.serve(async (req) => {
     const lanThu = await ghiLanThu(supa, ten, ip);
     if (lanThu.khoa) return json({ error: LOI_KHOA }, 429, cors);
 
-    if (!user || !user.password_hash || user.active === false) {
+    if (!user || user.active === false) {
       await recordFailedLogin(supa, ten, ip);
       await new Promise((r) => setTimeout(r, 400)); // chống dò
       return json({ error: "Tài khoản hoặc mật khẩu không đúng" }, 401, cors);
     }
 
-    const verify = await verifyPassword(user, password);
-    if (verify.invalidV2) {
-      // v2 match nhưng password_hash đã đổi bên ngoài — xóa v2 cũ, reject login
-      await supa.schema("shared").from("users").update({ password_hash_v2: null }).eq("username", user.username);
-      await recordFailedLogin(supa, ten, ip);
-      await new Promise((r) => setTimeout(r, 400));
-      return json({ error: "Tài khoản hoặc mật khẩu không đúng" }, 401, cors);
+    const dung = await kiemMatKhau(supa, user.username, password);
+    if (dung === null) {
+      await lanThu.xoa(); // lỗi máy chủ, không tính là gõ sai
+      return json({ error: LOI_KIEM }, 500, cors);
     }
-    if (!verify.ok) {
+    if (!dung) {
       await recordFailedLogin(supa, ten, ip);
       await new Promise((r) => setTimeout(r, 400));
       return json({ error: "Tài khoản hoặc mật khẩu không đúng" }, 401, cors);
     }
     await lanThu.xoa();
-    if (verify.viaLegacy) {
-      const v2 = await hashPasswordV2(password);
-      await supa.schema("shared").from("users").update({ password_hash_v2: v2 }).eq("username", user.username);
-    }
 
     // Map role của bảng chung -> role app đặt hàng
     const ROLE_MAP: Record<string, string> = {

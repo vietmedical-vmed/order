@@ -36,7 +36,7 @@
 | Chỉ số | TB tháng TH: mã "Hay sử dụng" dùng cửa sổ 6 tháng, còn lại 12 tháng. Mã ngoài CH&CS lấy SL thực hiện từ hoá đơn (`app_sale.hoa_don_bovattu`). Hàng đi đường / ký gửi lưu lịch sử theo snapshot. |
 | Màn hình mới | Báo cáo đặt hàng (theo tháng), Kiểm chứng gợi ý (backtest, Admin), Cấu hình hệ thống chia 3 tab con. |
 | Quản lý đợt | Nhóm theo tháng, nhóm cột "Tiến trình" thu gọn được, cột Tạo bởi / Chủ sở hữu / TT đặt hàng, header dính + thanh cuộn ngang phía trên, xuất Excel danh sách đợt. |
-| Bảo mật | Kiểm tra `shared.users.active` ở mọi request. Đăng nhập từ chối mật khẩu cũ khi hệ thống khác đã đổi `password_hash`. |
+| Bảo mật | Kiểm tra `shared.users.active` ở mọi request. Mật khẩu chỉ kiểm và đặt qua hàm trong database, app không đọc hash. |
 | Đã bỏ | Trạng thái `CLOSED` và nút "Chốt đợt"; ô "Ngày đóng đợt" khi tạo đợt; tính năng "SKU tồn thấp"; tự điền gợi ý vào SL yêu cầu. |
 
 ---
@@ -253,11 +253,11 @@ DRAFT ──────────► SUBMITTED ◄─────────
 3. **Dữ liệu & chỉ số**: thông tin lần tính cache gần nhất và nút "Tính lại chỉ số" (`refreshIndicators` → RPC `refresh_usage_indicators`).
 
 **F8. Đăng nhập / đổi mật khẩu**
-1. `order-login`: rate limit theo (username, IP), cửa sổ 15 phút → tra `shared.users` → verify `password_hash_v2` (PBKDF2), fallback SHA-256 [+salt] → lazy upgrade lên v2.
-2. Nếu hệ thống khác đã đổi `password_hash` (v1) thì v2 cũ không còn được chấp nhận.
+1. `order-login`: rate limit theo (username, IP), cửa sổ 15 phút → tra `shared.users` → kiểm mật khẩu bằng hàm database `shared.kiem_tra_mat_khau`. App không đọc hash.
+2. Mật khẩu đổi ở app khác có hiệu lực ngay, vì mọi app kiểm bằng cùng một hàm.
 3. Token `payload.sig` HMAC-SHA256 TTL 8 giờ. Payload: `username, ho_ten, role, mien, bu, scope, exp`.
 4. Mọi request API kiểm tra `shared.users.active`; tài khoản bị khoá mất quyền ngay.
-5. Đổi mật khẩu trong app: cập nhật salt + hash v1 (tương thích app khác) + hash v2.
+5. Đổi mật khẩu trong app: gọi `shared.dat_mat_khau`, tối thiểu 8 ký tự.
 
 ### 5.3 Luồng phụ
 
@@ -441,7 +441,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 
 - `dm_bu (bu_code PK, ten_bu, active, is_test, …)` — khoá BU là mã ngắn (`chcs`, `cttm`, `thnk`); tên dài chỉ là nhãn. Alias tên dài cũ vẫn quy đổi được về mã.
 - `dm_mien` — khoá `MB / MT / MN`, nhãn "Miền Bắc / Miền Trung / Miền Nam".
-- `users` — app đọc `username, ho_va_ten, password_hash, password_hash_v2, salt, role, mien, bu, scope, nhom_san_pham, email, active`.
+- `users` — app đọc `username, ho_va_ten, role, mien, bu, scope, nhom_san_pham, email, active`.
 - `dm_vat_tu` — khoá `ma_bravo`; thuộc tính `ten_vat_tu, ma_ncc, bu, bu_code, nhom_san_pham, san_pham, phan_loai_1, phan_loai_2, don_gia_thau_moi, …`; cột đặt hàng `dat_hang, muc_do_sd, safety_stock`. Danh mục app = `dm_vat_tu WHERE dat_hang = true`. BU của SKU suy ra từ nhóm SP qua `dm_nhom_san_pham`.
 - `dm_bo_vat_tu (bu, nhom_san_pham, bo_vat_tu, dong_san_pham)` + `dm_bo_vat_tu_mapping` — bộ vật tư và sản phẩm trong bộ (thứ tự khai báo). `dong_san_pham` (sql/28) gom các bộ cùng dòng (vd Háng G7, Gối Persona); NULL = không thuộc dòng nào. Dùng cho TB KH theo bộ và chế độ xem "Theo bộ".
 - `notifications (app, event, to_emails, subject, body, channel, status, retries, …)`.
