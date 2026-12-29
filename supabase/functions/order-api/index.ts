@@ -1174,12 +1174,13 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
   // Quản lý email nhận thông báo (Admin) — nguồn shared.users.email.
   async listUserEmails(supa, u) {
     if (u.role !== "ADMIN") throw new Error("Chỉ Admin xem/sửa email thông báo");
-    // select("*") -> không phụ thuộc tên cột (tránh lỗi cột không tồn tại làm rỗng danh sách).
-    const { data, error } = await supa.schema("shared").from("users").select("*");
+    // Liệt kê cột, không dùng select("*"): bảng này có cột hash mật khẩu.
+    const { data, error } = await supa.schema("shared").from("users")
+      .select("username, ho_va_ten, role, mien, scope, email, active");
     if (error) throw new Error("Đọc users: " + error.message);
     return (data || []).filter((r: any) => r.active !== false).map((r: any) => ({
       username: r.username,
-      ho_ten: r.ho_va_ten || r.ho_ten || r.username,
+      ho_ten: r.ho_va_ten || r.username,
       role: ROLE_MAP[String(r.role || "").toLowerCase()] || String(r.role || ""),
       mien: r.mien || "",
       scope: r.scope || "",
@@ -1364,16 +1365,16 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         if (r.tao_luc && (!poDate[k] || r.tao_luc < poDate[k])) poDate[k] = r.tao_luc;
       }
     }
-    // Họ tên người tạo đợt (order_sessions.tao_boi lưu username). select("*") để không
-    // phụ thuộc tên cột (ho_va_ten / ho_ten). Lỗi đọc -> giữ username, không chặn danh sách.
+    // Họ tên người tạo đợt (order_sessions.tao_boi lưu username).
+    // Lỗi đọc -> giữ username, không chặn danh sách.
     const creatorName: Record<string, string> = {};
     const creators = [...new Set(list.map((s: any) => String(s.tao_boi || "")).filter(Boolean))];
     for (let i = 0; i < creators.length; i += 200) {
       const { data: urows, error: uErr } = await supa.schema("shared").from("users")
-        .select("*").in("username", creators.slice(i, i + 200));
+        .select("username, ho_va_ten").in("username", creators.slice(i, i + 200));
       if (uErr) { console.warn("[listSessions] users:", uErr.message); break; }
       for (const r of urows || []) {
-        const name = r.ho_va_ten || r.ho_ten;
+        const name = r.ho_va_ten;
         if (name) creatorName[String(r.username)] = String(name);
       }
     }
@@ -2498,8 +2499,9 @@ async function notifyEvent(
   const sessGroups = parseScope(session.nhom_san_pham || "");
   const allGroups = sessGroups.size === 0;
 
-  // select("*") + lọc active!==false (cột active có thể NULL -> .eq(active,true) trả rỗng -> mất hết người nhận).
-  const { data } = await supa.schema("shared").from("users").select("*");
+  // Lọc active!==false ở đây (cột active có thể NULL -> .eq(active,true) trả rỗng -> mất hết người nhận).
+  const { data, error } = await supa.schema("shared").from("users").select("username, role, scope, email, active");
+  if (error) console.error("notifyEvent, users:", error.message);
   const users = ((data || []) as any[]).filter((u2) => u2.active !== false);
 
   const pass = (u2: any): boolean => {
