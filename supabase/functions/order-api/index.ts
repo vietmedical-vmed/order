@@ -1141,7 +1141,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       }
       if (Object.keys(e).length) c.groups[g] = e;
     }
-    await supa.schema("app_order").from("app_config").upsert({ key: "goi_y", value: c });
+    const { error } = await supa.schema("app_order").from("app_config").upsert({ key: "goi_y", value: c });
+    if (error) throw new Error("Lưu cấu hình: " + error.message);
     // Ghi log phiên bản cấu hình — áp dụng từ thời điểm này đến khi có bản mới thay thế.
     // Nhờ vậy khi xem lại 1 đợt đặt hàng cũ, Gợi ý dùng đúng công thức tại thời điểm đợt đó.
     // Best-effort: nếu bảng log chưa được tạo (chưa chạy 05_config_log.sql) thì vẫn lưu được cấu hình.
@@ -1826,11 +1827,11 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     else throw new Error("Đợt đang ở trạng thái " + s.trang_thai + " — không thể từ chối");
     const lyDo = String(reason || "").trim();
     if (!lyDo) throw new Error("Vui lòng nhập lý do từ chối");
-    await supa.schema("app_order").from("order_sessions").update({
+    await doiTrangThai(supa, s, {
       trang_thai: "DRAFT", ly_do_tu_choi: lyDo, nguoi_tu_choi: u.username,
       tu_choi_o_buoc: buoc, tu_choi_luc: new Date().toISOString(),
       ngay_pm_duyet: null, ngay_manager_duyet: null,
-    }).eq("session_id", sessionId);
+    });
     await audit(supa, u.username, "REJECT", sessionId, buoc + ": " + lyDo);
     try { await notifyEvent(supa, s, "REJECT", { actor: u.username, reason: lyDo }); } catch (e) { console.error("notifyEvent:", e); }
     return { ok: true, newStatus: "DRAFT" };
@@ -1844,9 +1845,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (u.role === "AM" && !amCovers(u, s.mien)) throw new Error("Bạn không phụ trách miền " + s.mien);
     if (s.trang_thai !== "DRAFT" && s.trang_thai !== "SUBMITTED")
       throw new Error("Chỉ hủy được khi đợt chưa được PM duyệt");
-    await supa.schema("app_order").from("order_sessions").update({
-      trang_thai: "CANCELED", ngay_dong: new Date().toISOString(),
-    }).eq("session_id", sessionId);
+    await doiTrangThai(supa, s, { trang_thai: "CANCELED", ngay_dong: new Date().toISOString() });
     await audit(supa, u.username, "CANCEL_SESSION", sessionId, "Hủy khi đang " + s.trang_thai);
     try { await notifyEvent(supa, s, "CANCEL", { actor: u.username }); } catch (e) { console.error("notifyEvent:", e); }
     return { ok: true, newStatus: "CANCELED" };
@@ -2614,6 +2613,15 @@ async function luuDot(
   });
   if (error) throw new Error(error.message);
   return data as any;
+}
+
+// Đổi trạng thái đợt, chỉ khi đợt vẫn ở trạng thái vừa đọc (người khác có thể đã duyệt trong lúc đó).
+// Ghi hỏng -> ném, để không ghi nhật ký và gửi mail cho một việc chưa xảy ra.
+async function doiTrangThai(supa: SupabaseClient, s: any, patch: any) {
+  const { data, error } = await supa.schema("app_order").from("order_sessions").update(patch)
+    .eq("session_id", s.session_id).eq("trang_thai", s.trang_thai).select("session_id");
+  if (error) throw new Error("Cập nhật đợt: " + error.message);
+  if (!data?.length) throw new Error("Đợt vừa được người khác xử lý. Hãy tải lại trang.");
 }
 
 async function saveAndAdvance(
