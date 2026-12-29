@@ -2383,7 +2383,7 @@ async function buildExportData(supa: SupabaseClient, sessionId: string, visible:
 // Link trỏ về chính order-api (?f=<đợt>.<bước>.<hạn>.<chữ ký>), không gửi thẳng signed URL của
 // Storage: URL đó dài, bị email ngắt dòng rồi hỏng (InvalidJWT).
 const EXPORT_BUCKET = "order-exports";
-const EXPORT_LINK_DAYS = 7;
+const EXPORT_LINK_DAYS = 30;
 const exportPath = (sessionId: string, event: string) => `${sessionId}/${event}.xlsx`;   // 1 file/đợt/bước (upsert)
 const exportSignData = (sessionId: string, event: string, exp: string) => `order-excel|${sessionId}|${event}|${exp}`;
 

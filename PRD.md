@@ -402,7 +402,7 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 
 Lọc thêm: AM chỉ nhận đợt do mình tạo; PM và PURCHASING chỉ nhận khi scope giao với nhóm của đợt (đợt "tất cả nhóm" thì nhận hết); MANAGER / ADMIN nhận hết. User `active = false` bị bỏ (cột `active` NULL vẫn được nhận). Một user có thể có nhiều email.
 
-**Nội dung**: tiêu đề `[Đặt hàng] <sự kiện>: <tên đợt> (<miền>)`; thân gồm đợt, miền, nhóm SP, người tạo, người thao tác, lý do từ chối, DM/PO, link mở app (deep-link, cần secret `APP_URL`) và link tải Excel (hết hạn sau 7 ngày; bucket `order-exports` riêng tư, link trỏ về `order-api?f=…` có chữ ký).
+**Nội dung**: tiêu đề `[Đặt hàng] <sự kiện>: <tên đợt> (<miền>)`; thân gồm đợt, miền, nhóm SP, người tạo, người thao tác, lý do từ chối, DM/PO, link mở app (deep-link, cần secret `APP_URL`) và link tải Excel (hết hạn sau 30 ngày; bucket `order-exports` riêng tư, link trỏ về `order-api?f=…` có chữ ký).
 - Email `MANAGER_APPROVE` có thêm dòng in đậm "Sale Support tạo Đề nghị mua hàng (DM) để tiếp tục đặt hàng".
 - Email `MANAGER_UPDATE` liệt kê mã có SL đổi ("cũ -> mới") và nhắc cập nhật DM / PO.
 - Nội dung có dấu `**…**` thì `notify-sender` gửi `multipart/alternative`: bản text (bỏ dấu `**`) + bản HTML (in đậm, link bấm được). Nội dung không có dấu này vẫn gửi text thuần.
