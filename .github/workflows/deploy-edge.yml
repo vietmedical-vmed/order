@@ -21,7 +21,8 @@ jobs:
       - name: Cài Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Ghim phiên bản: CLI v4 sẽ bỏ cờ --project-ref dùng ở dưới. Nâng bản thì sửa cả các lệnh deploy.
+          version: 3.8.0
 
       # CLI mới bắt xác nhận trước khi deploy; CI không có TTY nên phải truyền --yes.
       - name: Deploy order-api

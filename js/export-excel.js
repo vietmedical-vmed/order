@@ -11,7 +11,10 @@ export function loadSheetJS() {
   if (_xlsxLoading) return _xlsxLoading;
   _xlsxLoading = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    // Bản trên npm/cdnjs dừng ở 0.18.5; bản vá lỗi bảo mật chỉ có ở cdn.sheetjs.com.
+    s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    s.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
+    s.crossOrigin = 'anonymous';
     s.onload = () => resolve(window.XLSX);
     s.onerror = () => reject(new Error('Không tải được thư viện xuất Excel (kiểm tra mạng)'));
     document.head.appendChild(s);
