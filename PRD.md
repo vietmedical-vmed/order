@@ -199,7 +199,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
 
 **F1. Tạo đợt**
 1. Người dùng bấm "Tạo đợt mới", chọn miền (1 miền hoặc cả 2 miền), BU (mặc định `users.bu`), một hoặc nhiều nhóm sản phẩm (hoặc "Tất cả nhóm"). Danh sách nhóm lọc theo BU đã chọn.
-2. Nếu miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô tồn; không có lựa chọn "Không có thông tin".
+2. Nếu miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô thuộc nhóm sản phẩm đã chọn (không chọn nhóm = mọi nhóm của BU); đổi nhóm thì danh sách đổi theo, server từ chối CSH ngoài danh sách; không có lựa chọn "Không có thông tin".
 3. Server tự đặt tên đợt (form chỉ hiện bản xem trước):
    `T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}`
    - Tháng/năm theo giờ Việt Nam. Hơn 3 nhóm: 2 nhóm đầu + `+N`. Miền ghi mã `MB` / `MN`.
@@ -282,7 +282,7 @@ Gọi qua `POST /functions/v1/order-api`, body `{ action, token, args:[...] }`. 
 |---|---|---|
 | `getCurrentUser` / `logout` / `auditPing` | Thông tin user, ghi LOGOUT, healthcheck | Mọi role |
 | `listProductGroups` | Nhóm SP cho form tạo đợt (lọc theo BU) | Mọi role |
-| `listCshOptions` | Miền/nhóm bật CSH + danh sách chủ sở hữu | Mọi role |
+| `listCshOptions` | Miền/nhóm bật CSH + danh sách chủ sở hữu theo từng nhóm | Mọi role |
 | `listBU` | BU từ `shared.dm_bu` (bỏ BU không active / test) | Mọi role |
 | `getConfig` / `saveConfig` / `listConfigLog` | Cấu hình gợi ý + lịch sử | get: mọi role; save/log: ADMIN |
 | `listUserEmails` / `saveUserEmails` | Email nhận thông báo | ADMIN |
@@ -510,7 +510,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 **B9. Tên đợt** do server đặt theo mẫu ở F1; tên client gửi lên bị bỏ qua.
 
 **B10. Chủ sở hữu ĐKLH** (hằng số `CSH_MIENS = {MN}`, `CSH_GROUPS = {khớp uoc, nsk arthrex}`):
-- Đợt có miền + nhóm thuộc phạm vi phải chọn CSH hợp lệ.
+- Đợt có miền + nhóm thuộc phạm vi phải chọn CSH hợp lệ: CSH có lô ở ít nhất một nhóm của đợt.
 - Với các nhóm này, Kho DA, Kho GU, Tổng tồn và Gợi ý tính theo lô của CSH đó. Mã không có lô của CSH thì tồn = 0 nhưng vẫn hiện để đặt hàng.
 - Ký gửi và đi đường không có CSH, giữ nguyên.
 

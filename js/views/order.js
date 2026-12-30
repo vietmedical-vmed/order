@@ -1598,8 +1598,15 @@ let _cshOpts = null;
 async function loadCshOptions() {
   if (_cshOpts) return _cshOpts;
   try { _cshOpts = await rpc('listCshOptions', 'MN'); }
-  catch (e) { console.warn('[listCshOptions]', e); _cshOpts = { miens: [], groups: [], owners: [] }; }
+  catch (e) { console.warn('[listCshOptions]', e); _cshOpts = { miens: [], groups: [], owners_by_group: {} }; }
   return _cshOpts;
+}
+
+// Nhóm sản phẩm của đợt đang tạo (chữ thường); không tick nhóm nào = mọi nhóm của BU.
+function sessionGroupKeys() {
+  const all = $$('#modalSessNhomList .msn-opt');
+  const ticked = all.filter(x => x.checked);
+  return (ticked.length ? ticked : all).map(x => x.value.trim().toLowerCase());
 }
 
 function sessionCshNeeded() {
@@ -1607,13 +1614,26 @@ function sessionCshNeeded() {
   if (!o || !o.groups || !o.groups.length) return false;
   const targetMiens = state.user.role === 'AM' ? [state.mien] : ['MB', 'MN'];
   if (!targetMiens.some(m => o.miens.includes(m))) return false;
-  const all = $$('#modalSessNhomList .msn-opt');
-  const ticked = all.filter(x => x.checked);
-  const groups = (ticked.length ? ticked : all).map(x => x.value.trim().toLowerCase());
-  return groups.some(g => o.groups.includes(g));
+  return sessionGroupKeys().some(g => o.groups.includes(g));
+}
+
+// Chỉ hiện CSH có lô thuộc nhóm của đợt; đổi nhóm mà CSH đang chọn không còn hợp lệ thì bỏ chọn.
+function renderSessionCshOptions() {
+  const sel = $('#modalSessCsh');
+  if (!sel) return;
+  // Server chưa trả owners_by_group (frontend lên trước edge function) -> dùng danh sách gộp.
+  const o = _cshOpts || {}, byGroup = o.owners_by_group;
+  const owners = byGroup
+    ? [...new Set(sessionGroupKeys().flatMap(g => byGroup[g] || []))].sort((a, b) => a.localeCompare(b, 'vi'))
+    : (o.owners || []);
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— Chọn chủ sở hữu —</option>'
+    + owners.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  sel.value = owners.includes(cur) ? cur : '';
 }
 
 function syncSessionCshField() {
+  renderSessionCshOptions();
   const wrap = $('#modalSessCshWrap');
   if (!wrap) return;
   const need = sessionCshNeeded();
@@ -1625,11 +1645,8 @@ function syncSessionCshField() {
 }
 
 async function populateSessionCshOptions() {
-  const sel = $('#modalSessCsh');
-  if (!sel) return;
-  const o = await loadCshOptions();
-  sel.innerHTML = '<option value="">— Chọn chủ sở hữu —</option>'
-    + (o.owners || []).map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  if (!$('#modalSessCsh')) return;
+  await loadCshOptions();
   syncSessionCshField();
 }
 
@@ -1687,10 +1704,12 @@ function openCreateSessionModal() {
   refreshSuggestedName();
   $('#modalErr').textContent = '';
   $('#modalSessCshWrap').classList.add('hidden');
+  $('#modalSessCsh').value = '';   // mở lại form: không giữ CSH của lần trước
   const nhomBox = $('#modalSessNhomList');
   if (nhomBox && !nhomBox._cshBound) {
     nhomBox._cshBound = true;
-    nhomBox.addEventListener('change', syncSessionCshField);
+    // Đổi nhóm có thể bỏ chọn CSH -> cập nhật lại tên xem trước.
+    nhomBox.addEventListener('change', () => { syncSessionCshField(); refreshSuggestedName(); });
   }
   populateSessionBUOptions().then(async () => {
     const buSel = $('#modalSessBU');

@@ -482,7 +482,11 @@ async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhom
   if (await sessionNeedsCsh(supa, mien, grp, sessionBu)) {
     const csh = String(cshDklh || "").trim();
     if (!csh) throw new Error("Vui lòng chọn chủ sở hữu ĐKLH (xuất xứ) cho miền " + mien);
-    if (!(await cshOwnerOptions(supa, mien)).includes(csh)) throw new Error("Chủ sở hữu ĐKLH không hợp lệ: " + csh);
+    const byGroup = await cshOwnersByGroup(supa, mien);
+    const groups = grp ? [...parseScope(grp)] : (await listOrderGroups(supa, sessionBu)).map(normGroup);
+    if (!groups.some((g) => (byGroup[g] || []).includes(csh))) {
+      throw new Error("Chủ sở hữu ĐKLH không có lô nào thuộc nhóm sản phẩm của đợt: " + csh);
+    }
     row.csh_dklh = csh;
   }
   const name = presetName || (await buildSessionNames(supa, [mien], sessionBu, grp || "", row.csh_dklh || ""))[mien];
@@ -776,17 +780,22 @@ async function sessionNeedsCsh(supa: SupabaseClient, mien: string, grp: string, 
   return groups.some((g) => CSH_GROUPS.has(g));
 }
 
-// Danh sách CSH chọn được khi tạo đợt: CSH có lô ở các mã thuộc nhóm bật CSH
+// CSH chọn được khi tạo đợt, tách theo nhóm sản phẩm bật CSH: { nhóm (normGroup): [CSH có lô ở mã
+// thuộc nhóm đó] }. Đợt chỉ được chọn CSH của các nhóm trong đợt.
 // (không có lựa chọn "Không có thông tin" — lô thiếu CSH phải được kho điền).
-async function cshOwnerOptions(supa: SupabaseClient, mien: string) {
-  if (!CSH_MIENS.has(mien)) return [];
+async function cshOwnersByGroup(supa: SupabaseClient, mien: string): Promise<Record<string, string[]>> {
+  if (!CSH_MIENS.has(mien)) return {};
   const [prods, cshMap] = await Promise.all([fetchProducts(supa), cshStockMapFor(supa, mien)]);
-  const owners = new Set<string>();
+  const sets: Record<string, Set<string>> = {};
   for (const p of prods) {
     if (!usesCsh(mien, p.nhom_san_pham)) continue;
+    const g = normGroup(p.nhom_san_pham);
+    const owners = sets[g] || (sets[g] = new Set<string>());
     Object.keys(cshBucketsOf(cshMap, p.ma_bravo)).forEach((c) => { if (c) owners.add(c); });
   }
-  return [...owners].sort((a, b) => a.localeCompare(b, "vi"));
+  const out: Record<string, string[]> = {};
+  for (const g of Object.keys(sets)) out[g] = [...sets[g]].sort((a, b) => a.localeCompare(b, "vi"));
+  return out;
 }
 
 // Ngày cycledate mới nhất trong bảng stock (dùng cho chú thích "tồn kho cập nhật đến…").
@@ -1038,9 +1047,12 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
   // CSH chọn được khi tạo đợt + các nhóm/miền đang bật (để modal biết khi nào bắt chọn).
   async listCshOptions(supa, _u, [mien]) {
+    const ownersByGroup = await cshOwnersByGroup(supa, mien || "MN");
     return {
       miens: [...CSH_MIENS], groups: [...CSH_GROUPS],
-      owners: await cshOwnerOptions(supa, mien || "MN"),
+      owners_by_group: ownersByGroup,
+      // Danh sách gộp: giữ cho trình duyệt còn cache bản frontend cũ.
+      owners: [...new Set(Object.values(ownersByGroup).flat())].sort((a, b) => a.localeCompare(b, "vi")),
     };
   },
 
