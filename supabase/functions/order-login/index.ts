@@ -58,11 +58,16 @@ async function recordFailedLogin(supa: SupabaseClient, username: string, ip: str
 
 // Tìm user không phân biệt hoa/thường. ilike coi % _ * là ký tự đại diện: escape rồi so lại đúng tên,
 // nếu không "gia%" trúng tài khoản thật mà bộ đếm lại tính cho tên khác.
+// undefined = không đọc được (lỗi máy chủ), khác với null = không có tài khoản.
 // deno-lint-ignore no-explicit-any
 async function timUser(supa: SupabaseClient, uname: string): Promise<any> {
-  const { data } = await supa.schema("shared").from("users")
+  const { data, error } = await supa.schema("shared").from("users")
     .select("username, role, scope, bu, mien, ho_va_ten, active")
     .ilike("username", uname.replace(/[\\%_*]/g, (c) => "\\" + c)).limit(20);
+  if (error) {
+    console.error("users:", error.message);
+    return undefined;
+  }
   const khop = (data ?? []).filter((r) => String(r.username).toLowerCase() === uname.toLowerCase());
   return khop.find((r) => r.username === uname) ?? (khop.length === 1 ? khop[0] : null);
 }
@@ -90,6 +95,7 @@ async function handleChangePassword(supa: SupabaseClient, body: any, ip: string,
   const uname = String(username).trim();
 
   const user = await timUser(supa, uname);
+  if (user === undefined) return json({ error: LOI_KIEM }, 500, cors);
   const ten = user?.username ?? uname;
   const lanThu = await ghiLanThu(supa, ten, ip);
   if (lanThu.khoa) return json({ error: LOI_KHOA }, 429, cors);
@@ -148,6 +154,7 @@ Deno.serve(async (req) => {
     // users = bảng DÙNG CHUNG (identity + mật khẩu + role + mien)
     // ilike: cho phép username viết hoa/thường tuỳ ý
     const user = await timUser(supa, uname);
+    if (user === undefined) return json({ error: LOI_KIEM }, 500, cors);
     const ten = user?.username ?? uname;
     const lanThu = await ghiLanThu(supa, ten, ip);
     if (lanThu.khoa) return json({ error: LOI_KHOA }, 429, cors);
