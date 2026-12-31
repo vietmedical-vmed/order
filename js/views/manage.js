@@ -1,5 +1,5 @@
 // ============ MÀN QUẢN LÝ ĐẶT HÀNG (danh sách đợt) ============
-import { $, $$, esc, fmt, fmtDate, splitGroups, viCmp } from '../utils.js';
+import { $, $$, esc, fmt, fmtDate, loaiHangLabel, splitGroups, viCmp } from '../utils.js';
 import { rpc } from '../api.js';
 import { state, canApprove, isAM, isPurchasing, userMiens } from '../state.js';
 let _buListLoaded = false;
@@ -66,7 +66,7 @@ function layoutManageTable() {
 
 // Nhóm đợt theo tháng của ngày mở. Mặc định chỉ tháng hiện tại xổ ra;
 // lựa chọn mở/đóng giữ trong lúc ở tab (vẽ lại sau duyệt/từ chối không bị đóng lại).
-const MANAGE_COLS = 18;   // 10 cột chính + ô thu gọn + 7 cột Tiến trình
+const MANAGE_COLS = 19;   // 11 cột chính + ô thu gọn + 7 cột Tiến trình
 const NO_MONTH = 'none';
 let _openMonths = new Set();
 function monthKeyOf(iso) {
@@ -252,6 +252,7 @@ async function renderManageList() {
           <th rowspan="2">Đợt</th>
           <th rowspan="2">Tạo bởi</th>
           <th rowspan="2" class="c">BU</th>
+          <th rowspan="2" class="c">Loại hàng</th>
           <th rowspan="2">Nhóm SP</th>
           <th rowspan="2" class="c">Miền</th>
           <th rowspan="2" class="c">Chủ sở hữu</th>
@@ -317,6 +318,7 @@ async function renderManageList() {
             <td class="font-medium text-slate-800" style="min-width:140px">${esc(s.ten_dot)}</td>
             <td class="text-slate-700 whitespace-nowrap" title="${esc(s.tao_boi || '')}">${esc(s.tao_boi_ten || s.tao_boi || '—')}</td>
             <td class="c text-slate-700 whitespace-nowrap">${esc(s.bu_label || s.bu || '—')}</td>
+            <td class="c text-slate-700 whitespace-nowrap">${s.loai_hang ? esc(loaiHangLabel(s.loai_hang)) : '<span class="text-slate-400" title="Đợt tạo trước khi có loại hàng">—</span>'}</td>
             <td class="text-slate-700 text-[12px]" style="min-width:140px;max-width:240px">${s.nhom_san_pham ? esc(splitGroups(s.nhom_san_pham).join(', ')) : '<span class="text-slate-400">—</span>'}</td>
             <td class="c whitespace-nowrap"><span class="pill ${s.mien === 'MB' ? 'pill-info' : 'pill-mid'}">${mienLabel}</span></td>
             <td class="c text-slate-700 whitespace-nowrap">${s.csh_dklh ? esc(s.csh_dklh) : '<span class="text-slate-400">—</span>'}</td>
@@ -428,7 +430,7 @@ async function exportManageList() {
     const XLSX = await loadSheetJS();
     const d = (v) => (v ? fmtDate(v) : '');
     const n = (v) => Number(v) || 0;
-    const header = ['STT', 'Thời gian', 'Đợt', 'BU', 'Miền', 'Chủ sở hữu', 'Nhóm SP', 'Tạo bởi',
+    const header = ['STT', 'Thời gian', 'Đợt', 'BU', 'Loại hàng', 'Miền', 'Chủ sở hữu', 'Nhóm SP', 'Tạo bởi',
       'Ngày yêu cầu', 'PM duyệt', 'Manager duyệt', 'Đặt hàng', 'Trạng thái',
       'Số SKU', 'SL yêu cầu', 'SL duyệt', 'SL đặt hàng',
       'Số PO', 'PO', 'DM', 'Người hoàn thành', 'Ngày hoàn thành'];
@@ -437,7 +439,7 @@ async function exportManageList() {
       const st = s.stats || {};
       const pos = String(s.po || '').split(';').map(x => x.trim()).filter(Boolean);
       aoa.push([
-        i + 1, fmtDay(s.ngay_mo, ''), s.ten_dot, s.bu_label || s.bu || '', s.mien === 'MB' ? 'Miền Bắc' : s.mien === 'MN' ? 'Miền Nam' : s.mien,
+        i + 1, fmtDay(s.ngay_mo, ''), s.ten_dot, s.bu_label || s.bu || '', loaiHangLabel(s.loai_hang), s.mien === 'MB' ? 'Miền Bắc' : s.mien === 'MN' ? 'Miền Nam' : s.mien,
         s.csh_dklh || '', splitGroups(s.nhom_san_pham).join(', '), s.tao_boi_ten || s.tao_boi || '',
         d(s.ngay_yeu_cau), d(s.ngay_pm_duyet), d(s.ngay_manager_duyet), d(s.ngay_dat_hang), ST_LABEL[s.trang_thai] || s.trang_thai,
         n(st.sku), n(st.sl_dat), n(st.sl_duyet), n(st.sl_dat_hang),
@@ -447,7 +449,7 @@ async function exportManageList() {
     });
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = [
-      { wch: 5 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 24 }, { wch: 14 },
+      { wch: 5 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 24 }, { wch: 14 },
       { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 13 }, { wch: 12 }, { wch: 16 },
       { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 11 },
       { wch: 7 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 13 },

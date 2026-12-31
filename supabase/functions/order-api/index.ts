@@ -409,13 +409,39 @@ async function isSkipPmSession(supa: SupabaseClient, session: any): Promise<bool
   return true;
 }
 
+// ---------- Loại hàng của đợt (order_sessions.loai_hang, sql/31) ----------
+// Chọn bắt buộc khi tạo đợt; đợt chỉ gồm vật tư có dm_vat_tu.phan_loai thuộc loại đó.
+// Giữ đồng bộ mã + nhãn với LOAI_HANG ở js/utils.js.
+type LoaiHang = "TIEU_HAO" | "CCDC_TB";
+const LOAI_HANG: Record<LoaiHang, { label: string; phan_loai: string[] }> = {
+  TIEU_HAO: { label: "Tiêu hao", phan_loai: ["DISPOSABLE", "IMPLANT"] },
+  CCDC_TB: { label: "CCDC/Thiết bị", phan_loai: ["CCDC", "THIẾT BỊ", "KHÁC"] },
+};
+const LOAI_HANG_DEFAULT: LoaiHang = "TIEU_HAO";
+const loaiHangLabel = (v: string) => LOAI_HANG[v as LoaiHang]?.label || "";
+
+// dm_vat_tu.phan_loai -> loại hàng. Để trống -> Tiêu hao (mã chưa phân loại vẫn đặt được như trước).
+// Giá trị khác (TRAINING, DỊCH VỤ KHÁC...) -> "" : không thuộc loại nào, chỉ hiện ở đợt cũ.
+function loaiHangOf(phanLoai: any): string {
+  const v = String(phanLoai || "").normalize("NFC").trim().toUpperCase();
+  if (!v) return LOAI_HANG_DEFAULT;
+  return (Object.keys(LOAI_HANG) as LoaiHang[]).find((k) => LOAI_HANG[k].phan_loai.includes(v)) || "";
+}
+
+// Loại hàng client gửi khi tạo đợt. Trống (trình duyệt còn cache bản cũ) -> mặc định Tiêu hao.
+function parseLoaiHang(v: any): LoaiHang {
+  const s = String(v || "").trim() || LOAI_HANG_DEFAULT;
+  if (!Object.hasOwn(LOAI_HANG, s)) throw new Error("Loại hàng không hợp lệ: " + s);
+  return s as LoaiHang;
+}
+
 // Tên đợt theo mẫu cố định (server tự đặt, bỏ qua tên client gửi lên):
-//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}
-// Tháng/năm theo giờ Việt Nam. >3 nhóm -> 2 nhóm đầu + "+N". n = số "Đợt n" lớn nhất
+//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị] [· CSH {chủ sở hữu}] · Đợt {n}
+// Loại hàng chỉ ghi vào tên khi khác mặc định (đợt Tiêu hao giữ nguyên mẫu tên cũ). Tháng/năm theo giờ Việt Nam. >3 nhóm -> 2 nhóm đầu + "+N". n = số "Đợt n" lớn nhất
 // trong các đợt đã có cùng phần đầu (của mọi miền được tạo cùng lúc) + 1, nên cặp MB/MN
 // tạo cùng lúc dùng chung số n. Trả về { [miền]: tên }.
 // Giữ đồng bộ với suggestSessionName() ở js/views/order.js (bản xem trước trên form).
-async function buildSessionNames(supa: SupabaseClient, miens: string[], sessionBu: string, grp: string, csh: string): Promise<Record<string, string>> {
+async function buildSessionNames(supa: SupabaseClient, miens: string[], sessionBu: string, grp: string, csh: string, loaiHang: LoaiHang): Promise<Record<string, string>> {
   const vn = new Date(Date.now() + 7 * 3600 * 1000);
   const head = `T${vn.getUTCMonth() + 1}/${vn.getUTCFullYear()}`;
   const groups = grp ? grp.split(";").map((g) => g.trim()).filter(Boolean) : [];
@@ -427,6 +453,7 @@ async function buildSessionNames(supa: SupabaseClient, miens: string[], sessionB
     if (sessionBu) parts.push(sessionBu.toUpperCase());
     parts.push(String(mien || "").toUpperCase());
     parts.push(grpLabel);
+    if (loaiHang !== LOAI_HANG_DEFAULT) parts.push(loaiHangLabel(loaiHang));
     if (csh) parts.push(`CSH ${csh}`);
     return parts.join(" · ") + " · Đợt ";
   };
@@ -452,7 +479,7 @@ async function buildSessionNames(supa: SupabaseClient, miens: string[], sessionB
 
 // Tạo 1 dòng order_sessions. presetName = tên đã đặt sẵn (createSessionBoth đặt cho cả 2 miền);
 // null -> tự đặt theo mẫu (buildSessionNames).
-async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhomSanPham: any, bu: any, cshDklh: any, presetName: string | null) {
+async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhomSanPham: any, bu: any, cshDklh: any, loaiHangRaw: any, presetName: string | null) {
   if (u.role === "ADMIN" || u.role === "PM") { /* ok */ }
   else if (u.role === "AM") { if (!amCovers(u, mien)) throw new Error("AM chỉ tạo được đợt cho miền " + amMiens(u).join(", ")); }
   else throw new Error("Không có quyền tạo đợt");
@@ -462,8 +489,9 @@ async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhom
   if (sessionBu === "all") sessionBu = "";
   if (sessionBu && !dict.label.has(sessionBu)) throw new Error("BU không có trong danh mục: " + (bu || u.bu));
 
+  const loaiHang = parseLoaiHang(loaiHangRaw);
   const isPmCreator = u.role === "PM";
-  const row: any = { ten_dot: "", mien, trang_thai: isPmCreator ? "SUBMITTED" : "DRAFT", tao_boi: u.username, bu: sessionBu };
+  const row: any = { ten_dot: "", mien, trang_thai: isPmCreator ? "SUBMITTED" : "DRAFT", tao_boi: u.username, bu: sessionBu, loai_hang: loaiHang };
   if (isPmCreator) row.ngay_yeu_cau = new Date().toISOString();
 
   const grp = normalizeGroups(nhomSanPham);
@@ -482,18 +510,18 @@ async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhom
   if (await sessionNeedsCsh(supa, mien, grp, sessionBu)) {
     const csh = String(cshDklh || "").trim();
     if (!csh) throw new Error("Vui lòng chọn chủ sở hữu ĐKLH (xuất xứ) cho miền " + mien);
-    const byGroup = await cshOwnersByGroup(supa, mien);
+    const byGroup = (await cshOwnersByLoai(supa, mien))[loaiHang];
     const groups = grp ? [...parseScope(grp)] : (await listOrderGroups(supa, sessionBu)).map(normGroup);
     if (!groups.some((g) => (byGroup[g] || []).includes(csh))) {
-      throw new Error("Chủ sở hữu ĐKLH không có lô nào thuộc nhóm sản phẩm của đợt: " + csh);
+      throw new Error("Chủ sở hữu ĐKLH không có lô " + loaiHangLabel(loaiHang) + " nào thuộc nhóm sản phẩm của đợt: " + csh);
     }
     row.csh_dklh = csh;
   }
-  const name = presetName || (await buildSessionNames(supa, [mien], sessionBu, grp || "", row.csh_dklh || ""))[mien];
+  const name = presetName || (await buildSessionNames(supa, [mien], sessionBu, grp || "", row.csh_dklh || "", loaiHang))[mien];
   row.ten_dot = name;
   const { data, error } = await supa.schema("app_order").from("order_sessions").insert(row).select().single();
   if (error) throw new Error(error.message);
-  await audit(supa, u.username, "CREATE_SESSION", data.session_id, name + " · " + mien + (grp ? " · " + grp : "") + (row.csh_dklh ? " · CSH " + row.csh_dklh : ""));
+  await audit(supa, u.username, "CREATE_SESSION", data.session_id, name + " · " + mien + " · " + loaiHangLabel(loaiHang) + (grp ? " · " + grp : "") + (row.csh_dklh ? " · CSH " + row.csh_dklh : ""));
   return data;
 }
 
@@ -624,7 +652,7 @@ async function fetchProducts(supa: SupabaseClient) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supa
       .schema("shared").from("dm_vat_tu")
-      .select("ma_bravo, ma_ncc, ten_vat_tu, nhom_san_pham, phan_loai_1, san_pham, phan_loai_2, muc_do_sd, don_gia_thau_moi")
+      .select("ma_bravo, ma_ncc, ten_vat_tu, nhom_san_pham, phan_loai, phan_loai_1, san_pham, phan_loai_2, muc_do_sd, don_gia_thau_moi")
       .eq("dat_hang", true)
       .order("ma_bravo", { ascending: true })
       .range(from, from + PAGE - 1);
@@ -644,6 +672,8 @@ async function fetchProducts(supa: SupabaseClient) {
       nhom_hang: nhom || v.phan_loai_1 || "",
       phan_loai: v.san_pham || v.phan_loai_2 || "",
       nhom_san_pham: nhom,
+      // Từ cột dm_vat_tu.phan_loai (khác khoá phan_loai ở trên = tên sản phẩm).
+      loai_hang: loaiHangOf(v.phan_loai),
       bu: bu?.label || "",
       bu_code: bu?.code || "",
       muc_do_sd: v.muc_do_sd || "",
@@ -780,21 +810,24 @@ async function sessionNeedsCsh(supa: SupabaseClient, mien: string, grp: string, 
   return groups.some((g) => CSH_GROUPS.has(g));
 }
 
-// CSH chọn được khi tạo đợt, tách theo nhóm sản phẩm bật CSH: { nhóm (normGroup): [CSH có lô ở mã
-// thuộc nhóm đó] }. Đợt chỉ được chọn CSH của các nhóm trong đợt.
+// CSH chọn được khi tạo đợt, tách theo loại hàng rồi nhóm sản phẩm bật CSH:
+// { loại hàng: { nhóm (normGroup): [CSH có lô ở mã thuộc loại + nhóm đó] } }.
+// Đợt chỉ được chọn CSH của loại hàng và các nhóm trong đợt.
 // (không có lựa chọn "Không có thông tin" — lô thiếu CSH phải được kho điền).
-async function cshOwnersByGroup(supa: SupabaseClient, mien: string): Promise<Record<string, string[]>> {
-  if (!CSH_MIENS.has(mien)) return {};
+async function cshOwnersByLoai(supa: SupabaseClient, mien: string): Promise<Record<LoaiHang, Record<string, string[]>>> {
+  const out: Record<LoaiHang, Record<string, string[]>> = { TIEU_HAO: {}, CCDC_TB: {} };
+  if (!CSH_MIENS.has(mien)) return out;
   const [prods, cshMap] = await Promise.all([fetchProducts(supa), cshStockMapFor(supa, mien)]);
-  const sets: Record<string, Set<string>> = {};
-  for (const p of prods) {
-    if (!usesCsh(mien, p.nhom_san_pham)) continue;
-    const g = normGroup(p.nhom_san_pham);
-    const owners = sets[g] || (sets[g] = new Set<string>());
-    Object.keys(cshBucketsOf(cshMap, p.ma_bravo)).forEach((c) => { if (c) owners.add(c); });
+  for (const loai of Object.keys(out) as LoaiHang[]) {
+    const sets: Record<string, Set<string>> = {};
+    for (const p of prods) {
+      if (p.loai_hang !== loai || !usesCsh(mien, p.nhom_san_pham)) continue;
+      const g = normGroup(p.nhom_san_pham);
+      const owners = sets[g] || (sets[g] = new Set<string>());
+      Object.keys(cshBucketsOf(cshMap, p.ma_bravo)).forEach((c) => { if (c) owners.add(c); });
+    }
+    for (const g of Object.keys(sets)) out[loai][g] = [...sets[g]].sort((a, b) => a.localeCompare(b, "vi"));
   }
-  const out: Record<string, string[]> = {};
-  for (const g of Object.keys(sets)) out[g] = [...sets[g]].sort((a, b) => a.localeCompare(b, "vi"));
   return out;
 }
 
@@ -1047,11 +1080,13 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
   // CSH chọn được khi tạo đợt + các nhóm/miền đang bật (để modal biết khi nào bắt chọn).
   async listCshOptions(supa, _u, [mien]) {
-    const ownersByGroup = await cshOwnersByGroup(supa, mien || "MN");
+    const byLoai = await cshOwnersByLoai(supa, mien || "MN");
+    const ownersByGroup = byLoai[LOAI_HANG_DEFAULT];
     return {
       miens: [...CSH_MIENS], groups: [...CSH_GROUPS],
+      owners_by_loai: byLoai,
+      // Hai khoá dưới: giữ cho trình duyệt còn cache bản frontend cũ (chỉ tạo được đợt Tiêu hao).
       owners_by_group: ownersByGroup,
-      // Danh sách gộp: giữ cho trình duyệt còn cache bản frontend cũ.
       owners: [...new Set(Object.values(ownersByGroup).flat())].sort((a, b) => a.localeCompare(b, "vi")),
     };
   },
@@ -1417,6 +1452,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       tao_boi_ten: creatorName[String(s.tao_boi || "")] || String(s.tao_boi || ""),
       nhom_san_pham: s.nhom_san_pham || "",
       csh_dklh: s.csh_dklh || "",
+      loai_hang: s.loai_hang || "",
       ly_do_tu_choi: s.ly_do_tu_choi || "",
       nguoi_tu_choi: s.nguoi_tu_choi || "",
       tu_choi_o_buoc: s.tu_choi_o_buoc || "",
@@ -1467,6 +1503,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       const set = parseScope(session.nhom_san_pham);
       if (set.size) products = products.filter((p: any) => set.has(normGroup(p.nhom_san_pham)));
     }
+    // Đợt theo loại hàng (Tiêu hao | CCDC/Thiết bị). Đợt cũ không có loai_hang -> không lọc.
+    if (session && session.loai_hang) products = products.filter((p: any) => p.loai_hang === session.loai_hang);
 
     const effMien: string = session ? session.mien : (mien || "");
     const ngayMo: string | null = session ? session.ngay_mo : null;
@@ -1626,6 +1664,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         trang_thai: session.trang_thai, tao_boi: session.tao_boi,
         nhom_san_pham: session.nhom_san_pham || "",
         csh_dklh: session.csh_dklh || "",
+        loai_hang: session.loai_hang || "",
         ly_do_tu_choi: session.ly_do_tu_choi || "",
         nguoi_tu_choi: session.nguoi_tu_choi || "",
         tu_choi_o_buoc: session.tu_choi_o_buoc || "",
@@ -1665,11 +1704,11 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     };
   },
 
-  async createSession(supa, u, [_clientName, mien, _ngayDong, nhomSanPham, bu, cshDklh]) {
-    return await createSessionRow(supa, u, mien, nhomSanPham, bu, cshDklh, null);
+  async createSession(supa, u, [_clientName, mien, _ngayDong, nhomSanPham, bu, cshDklh, loaiHang]) {
+    return await createSessionRow(supa, u, mien, nhomSanPham, bu, cshDklh, loaiHang, null);
   },
 
-  async createSessionBoth(supa, u, [_clientName, _ngayDong, nhomSanPham, bu, cshDklh]) {
+  async createSessionBoth(supa, u, [_clientName, _ngayDong, nhomSanPham, bu, cshDklh, loaiHang]) {
     if (u.role !== "ADMIN" && u.role !== "MANAGER" && u.role !== "PM") throw new Error("Chỉ Admin/Manager/PM được tạo đợt cho cả 2 miền");
     // 2 miền: tên chỉ khác phần miền, chung số "Đợt n". CSH vào tên khi ít nhất 1 miền bắt buộc CSH.
     const dict = await loadBuDict(supa);
@@ -1677,10 +1716,10 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (sessionBu === "all") sessionBu = "";
     const grp = normalizeGroups(nhomSanPham);
     const needCsh = (await sessionNeedsCsh(supa, "MN", grp, sessionBu)) || (await sessionNeedsCsh(supa, "MB", grp, sessionBu));
-    const names = await buildSessionNames(supa, ["MN", "MB"], sessionBu, grp, needCsh ? String(cshDklh || "").trim() : "");
+    const names = await buildSessionNames(supa, ["MN", "MB"], sessionBu, grp, needCsh ? String(cshDklh || "").trim() : "", parseLoaiHang(loaiHang));
     // Tạo MN trước: MN có thể bị từ chối vì thiếu CSH -> không để lại đợt MB lẻ.
-    const mn = await createSessionRow(supa, u, "MN", nhomSanPham, bu, cshDklh, names.MN);
-    const mb = await createSessionRow(supa, u, "MB", nhomSanPham, bu, cshDklh, names.MB);
+    const mn = await createSessionRow(supa, u, "MN", nhomSanPham, bu, cshDklh, loaiHang, names.MN);
+    const mb = await createSessionRow(supa, u, "MB", nhomSanPham, bu, cshDklh, loaiHang, names.MB);
     return { mb, mn };
   },
 
@@ -2341,6 +2380,7 @@ async function buildExportData(supa: SupabaseClient, sessionId: string, visible:
 
   const spGyE: Record<string, any> = {};
   for (const p of prods) {
+    if (session.loai_hang && p.loai_hang !== session.loai_hang) continue;   // gợi ý khớp màn hình
     const spk = normKey(p.san_pham);
     if (!spk) continue;
     const ind = indicatorMap[maKey(p.ma_bravo)] || {};
@@ -2560,6 +2600,7 @@ async function notifyEvent(
     "",
     "Đợt: " + (session.ten_dot || "-"),
     "Miền: " + mien,
+    session.loai_hang ? "Loại hàng: " + loaiHangLabel(session.loai_hang) : "",
     groups ? "Nhóm sản phẩm: " + groups : "",
     "Người tạo đợt: " + (session.tao_boi || "-"),
     meta.actor ? "Người thao tác: " + meta.actor : "",

@@ -1,5 +1,5 @@
 // ============ MÀN ĐẶT HÀNG (Chi tiết) ============
-import { $, $$, esc, fmt, dash0, fmtVND, debounce, viCmp, splitGroups } from '../utils.js';
+import { $, $$, esc, fmt, dash0, fmtVND, debounce, viCmp, splitGroups, loaiHangLabel, LOAI_HANG_DEFAULT } from '../utils.js';
 import { DRAFT_KEY } from '../config.js';
 import { rpc } from '../api.js';
 import { state, canCreateSession, canApprove, userMiens } from '../state.js';
@@ -568,6 +568,7 @@ function renderSessionBanner() {
             <h2 class="font-semibold text-[14px] text-slate-900 truncate">${esc(sess.ten_dot)}</h2>
             ${sess.bu ? `<span class="pill">${esc(sess.bu_label || sess.bu)}</span>` : ''}
             <span class="pill ${mienCls}">${sess.mien === 'MB' ? 'Miền Bắc' : 'Miền Nam'}</span>
+            ${sess.loai_hang ? `<span class="pill" title="Đợt chỉ gồm vật tư thuộc loại hàng này">${esc(loaiHangLabel(sess.loai_hang))}</span>` : ''}
             ${splitGroups(sess.nhom_san_pham).map(g => `<span class="pill pill-info" title="Đợt chỉ gồm danh mục các nhóm sản phẩm này">${esc(g)}</span>`).join('')}
             ${sess.csh_dklh ? `<span class="pill pill-hot" title="Kho DA / Kho GU / Tổng tồn / Gợi ý chỉ tính lô của chủ sở hữu này">CSH: ${esc(sess.csh_dklh)}</span>` : ''}
           </div>
@@ -1597,8 +1598,14 @@ let _cshOpts = null;
 async function loadCshOptions() {
   if (_cshOpts) return _cshOpts;
   try { _cshOpts = await rpc('listCshOptions', 'MN'); }
-  catch (e) { console.warn('[listCshOptions]', e); _cshOpts = { miens: [], groups: [], owners_by_group: {} }; }
+  catch (e) { console.warn('[listCshOptions]', e); _cshOpts = { miens: [], groups: [], owners_by_loai: {} }; }
   return _cshOpts;
+}
+
+// Loại hàng đang chọn trên form (bắt buộc; mở form luôn về mặc định Tiêu hao).
+function sessionLoaiHang() {
+  const r = document.querySelector('input[name="modalSessLoai"]:checked');
+  return r ? r.value : '';
 }
 
 // Nhóm sản phẩm của đợt đang tạo (chữ thường); không tick nhóm nào = mọi nhóm của BU.
@@ -1616,12 +1623,13 @@ function sessionCshNeeded() {
   return sessionGroupKeys().some(g => o.groups.includes(g));
 }
 
-// Chỉ hiện CSH có lô thuộc nhóm của đợt; đổi nhóm mà CSH đang chọn không còn hợp lệ thì bỏ chọn.
+// Chỉ hiện CSH có lô thuộc loại hàng + nhóm của đợt; đổi loại/nhóm mà CSH đang chọn không còn hợp lệ thì bỏ chọn.
 function renderSessionCshOptions() {
   const sel = $('#modalSessCsh');
   if (!sel) return;
-  // Server chưa trả owners_by_group (frontend lên trước edge function) -> dùng danh sách gộp.
-  const o = _cshOpts || {}, byGroup = o.owners_by_group;
+  // Server chưa trả owners_by_loai (frontend lên trước edge function) -> dùng danh sách cũ.
+  const o = _cshOpts || {};
+  const byGroup = o.owners_by_loai ? (o.owners_by_loai[sessionLoaiHang()] || {}) : o.owners_by_group;
   const owners = byGroup
     ? [...new Set(sessionGroupKeys().flatMap(g => byGroup[g] || []))].sort((a, b) => a.localeCompare(b, 'vi'))
     : (o.owners || []);
@@ -1651,7 +1659,7 @@ async function populateSessionCshOptions() {
 
 // Tên đợt theo mẫu cố định — SERVER tự đặt khi tạo (buildSessionName trong order-api),
 // form chỉ hiển thị bản xem trước, không sửa được:
-//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}
+//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị] [· CSH {chủ sở hữu}] · Đợt {n}
 // AM tạo cho miền của mình; vai trò khác tạo cả 2 miền -> xem trước ghi "MB/MN" (server đặt
 // 2 tên riêng, chung số n). n = số thứ tự kế tiếp trong các đợt đã có cùng phần đầu. Client chỉ
 // thấy các đợt mình được xem nên n trên form có thể lệch; tên thật lấy theo server.
@@ -1662,12 +1670,14 @@ function suggestSessionName() {
   const miens = state.user.role === 'AM' ? [String(state.mien || '').toUpperCase()] : ['MB', 'MN'];
   const nhom = $$('#modalSessNhomList .msn-opt').filter(x => x.checked).map(x => x.value.trim());
   const grpLabel = !nhom.length ? 'Tất cả nhóm' : nhom.length <= 3 ? nhom.join(', ') : `${nhom.slice(0, 2).join(', ')} +${nhom.length - 2}`;
+  const loai = sessionLoaiHang();
   const csh = sessionCshNeeded() ? (($('#modalSessCsh') || {}).value || '') : '';
   const baseOf = (mienLabel) => {
     const parts = [head];
     if (bu) parts.push(bu.toUpperCase());
     parts.push(mienLabel);
     parts.push(grpLabel);
+    if (loai && loai !== LOAI_HANG_DEFAULT) parts.push(loaiHangLabel(loai));
     if (csh) parts.push(`CSH ${csh}`);
     return parts.join(' · ');
   };
@@ -1699,7 +1709,10 @@ function openCreateSessionModal() {
     $('#modalSessNhomList').addEventListener('change', refreshSuggestedName);
     $('#modalSessBU').addEventListener('change', refreshSuggestedName);
     $('#modalSessCsh').addEventListener('change', refreshSuggestedName);
+    // Đổi loại hàng có thể đổi danh sách CSH -> cập nhật lại cả ô CSH lẫn tên xem trước.
+    $$('input[name="modalSessLoai"]').forEach(r => r.addEventListener('change', () => { syncSessionCshField(); refreshSuggestedName(); }));
   }
+  $$('input[name="modalSessLoai"]').forEach(r => { r.checked = r.value === LOAI_HANG_DEFAULT; });
   refreshSuggestedName();
   $('#modalErr').textContent = '';
   $('#modalSessCshWrap').classList.add('hidden');
@@ -1742,6 +1755,8 @@ function openCreateSessionModal() {
     const buSel = $('#modalSessBU');
     const bu = buSel ? buSel.value : '';
     if (!bu) { $('#modalErr').textContent = 'Vui lòng chọn BU'; return; }
+    const loai = sessionLoaiHang();
+    if (!loai) { $('#modalErr').textContent = 'Vui lòng chọn loại hàng'; return; }
     const csh = sessionCshNeeded() ? $('#modalSessCsh').value : '';
     if (sessionCshNeeded() && !csh) { $('#modalErr').textContent = 'Vui lòng chọn chủ sở hữu ĐKLH (xuất xứ)'; return; }
     const btn = $('#modalSubmit');
@@ -1750,11 +1765,11 @@ function openCreateSessionModal() {
       let toastMsg;
       const nhom = $$('#modalSessNhomList .msn-opt').filter(x => x.checked).map(x => x.value);
       if (role === 'AM') {
-        const s = await rpc('createSession', name, state.mien, '', nhom, bu, csh);
+        const s = await rpc('createSession', name, state.mien, '', nhom, bu, csh, loai);
         state.pinnedSessionId = (s && s.session_id) || null;
         toastMsg = `Đã tạo đợt "${(s && s.ten_dot) || name}" cho miền ${state.mien}`;
       } else {
-        const r = await rpc('createSessionBoth', name, '', nhom, bu, csh);
+        const r = await rpc('createSessionBoth', name, '', nhom, bu, csh, loai);
         toastMsg = `Đã tạo đợt "${(r && r.mb && r.mb.ten_dot) || name}" cho cả 2 miền`;
         // Hiển thị + mở đợt mới tạo của 1 miền cụ thể (ALL không xem chi tiết đợt được).
         const targetMien = state.mien === 'MN' ? 'MN' : 'MB';

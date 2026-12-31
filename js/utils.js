@@ -16,6 +16,11 @@ export const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '
 // Tách chuỗi nhóm sản phẩm của đợt ("A;B" hoặc "A,B") -> ['A','B'] (bỏ khoảng trắng/rỗng).
 export const splitGroups = s => String(s || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
 
+// Loại hàng của đợt (order_sessions.loai_hang). Giữ đồng bộ với LOAI_HANG ở order-api/index.ts.
+export const LOAI_HANG = { TIEU_HAO: 'Tiêu hao', CCDC_TB: 'CCDC/Thiết bị' };
+export const LOAI_HANG_DEFAULT = 'TIEU_HAO';
+export const loaiHangLabel = v => LOAI_HANG[v] || '';
+
 export function debounce(fn, ms) {
   let t;
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };

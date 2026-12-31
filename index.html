@@ -547,6 +547,13 @@
       <select id="modalSessBU" class="w-full mb-3 px-3 py-2 text-[13px] border border-slate-200 rounded-md outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100">
         <option value="">Đang tải…</option>
       </select>
+      <fieldset class="mb-3">
+        <legend class="block text-[11px] uppercase tracking-wide text-slate-500 font-medium mb-1">Loại hàng <span class="text-danger-600">*</span></legend>
+        <div class="flex items-center gap-4 text-[13px]">
+          <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="modalSessLoai" value="TIEU_HAO" checked/>Tiêu hao</label>
+          <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="modalSessLoai" value="CCDC_TB"/>CCDC/Thiết bị</label>
+        </div>
+      </fieldset>
       <label class="block text-[11px] uppercase tracking-wide text-slate-500 font-medium mb-1">Nhóm sản phẩm <span class="text-slate-500 normal-case">(chọn nhiều · để trống = tất cả)</span></label>
       <div id="modalSessNhomList" class="w-full mb-3 max-h-40 overflow-y-auto border border-slate-200 rounded-md p-1 text-[13px]">
         <div class="px-2 py-1.5 text-slate-400">Đang tải…</div>

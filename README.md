@@ -46,7 +46,7 @@ Supabase Postgres
 ## Triển khai lần đầu
 
 ### 1. Database
-Supabase → SQL Editor → chạy lần lượt các file `sql/` theo số thứ tự (`01` → `28`).
+Supabase → SQL Editor → chạy lần lượt các file `sql/` theo số thứ tự (`01` → `31`).
 - File dùng `IF NOT EXISTS`, không đè bảng dùng chung đã có.
 - File `*_ROLLBACK.sql` chỉ chạy khi cần quay lại bước tương ứng.
 - Sau các migration chỉ số (22, 25): chạy `select public.refresh_usage_indicators();` hoặc bấm

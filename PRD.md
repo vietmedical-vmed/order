@@ -9,6 +9,12 @@
 
 ## 0. Lịch sử thay đổi
 
+### 0.0 Cập nhật 2026-12-31
+
+| Mảng | Thay đổi chính |
+|---|---|
+| Tạo đợt | Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị. Đợt chỉ gồm vật tư thuộc loại đã chọn (B11, sql/31). |
+
 ### 0.1 Bản 2.1 (2026-11-20 → 2026-12-10)
 
 | Mảng | Thay đổi chính |
@@ -198,17 +204,18 @@ DRAFT ──────────► SUBMITTED ◄─────────
 ### 5.2 Luồng chính
 
 **F1. Tạo đợt**
-1. Người dùng bấm "Tạo đợt mới", chọn miền (1 miền hoặc cả 2 miền), BU (mặc định `users.bu`), một hoặc nhiều nhóm sản phẩm (hoặc "Tất cả nhóm"). Danh sách nhóm lọc theo BU đã chọn.
-2. Nếu miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô thuộc nhóm sản phẩm đã chọn (không chọn nhóm = mọi nhóm của BU); đổi nhóm thì danh sách đổi theo, server từ chối CSH ngoài danh sách; không có lựa chọn "Không có thông tin".
+1. Người dùng bấm "Tạo đợt mới", chọn miền (1 miền hoặc cả 2 miền), BU (mặc định `users.bu`), một hoặc nhiều nhóm sản phẩm (hoặc "Tất cả nhóm"). Danh sách nhóm lọc theo BU đã chọn. Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị — xem B11.
+2. Nếu miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô thuộc loại hàng + nhóm sản phẩm đã chọn (không chọn nhóm = mọi nhóm của BU); đổi loại hàng hoặc nhóm thì danh sách đổi theo, server từ chối CSH ngoài danh sách; không có lựa chọn "Không có thông tin".
 3. Server tự đặt tên đợt (form chỉ hiện bản xem trước):
-   `T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CSH {chủ sở hữu}] · Đợt {n}`
+   `T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị] [· CSH {chủ sở hữu}] · Đợt {n}`
+   - Đợt Tiêu hao không ghi loại hàng vào tên.
    - Tháng/năm theo giờ Việt Nam. Hơn 3 nhóm: 2 nhóm đầu + `+N`. Miền ghi mã `MB` / `MN`.
    - `n` = số đợt lớn nhất cùng phần đầu + 1. Cặp đợt MB/MN tạo cùng lúc chỉ khác phần miền, dùng chung số `n`.
 4. AM / Admin tạo: đợt ở `DRAFT`. PM tạo: đợt vào thẳng `SUBMITTED` (`ngay_yeu_cau` = lúc tạo), nhóm phải nằm trong scope của PM.
 5. Tạo cả 2 miền: tạo đợt MN trước (có thể bị từ chối vì thiếu CSH), rồi MB.
 
 **F2. AM nhập SL yêu cầu**
-1. AM mở màn "Chi tiết đặt hàng". Danh mục = `dm_vat_tu` có `dat_hang = true`, lọc theo phạm vi AM + nhóm của đợt.
+1. AM mở màn "Chi tiết đặt hàng". Danh mục = `dm_vat_tu` có `dat_hang = true`, lọc theo phạm vi AM + nhóm + loại hàng của đợt.
 2. AM tự nhập `sl_dat` và `ghi_chu_dat` (gợi ý chỉ hiển thị, không tự điền vào ô).
 3. "Xác nhận" (`amConfirm`): `DRAFT → SUBMITTED`, ghi `ngay_yeu_cau`, gửi email `SUBMIT`.
 4. Khi `SUBMITTED` mà PM chưa duyệt: AM vẫn sửa được ("Cập nhật SL yêu cầu", audit `AM_UPDATE`), trạng thái giữ nguyên.
@@ -451,7 +458,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 
 `order_sessions`:
 - PK `session_id uuid`.
-- `ten_dot, mien, bu (bu_code), nhom_san_pham ("A;B"), csh_dklh, trang_thai (DRAFT|SUBMITTED|PM_APPROVED|APPROVED|COMPLETED|CANCELED), tao_boi, ngay_mo, ngay_dong (chỉ ghi khi hủy), ngay_yeu_cau, ngay_pm_duyet, ngay_manager_duyet, ly_do_tu_choi, nguoi_tu_choi, tu_choi_o_buoc, tu_choi_luc, po, de_nghi_mua_hang (tóm tắt), nguoi_mua_hang, ngay_mua_hang`.
+- `ten_dot, mien, bu (bu_code), nhom_san_pham ("A;B"), csh_dklh, loai_hang (TIEU_HAO|CCDC_TB, NULL = đợt cũ), trang_thai (DRAFT|SUBMITTED|PM_APPROVED|APPROVED|COMPLETED|CANCELED), tao_boi, ngay_mo, ngay_dong (chỉ ghi khi hủy), ngay_yeu_cau, ngay_pm_duyet, ngay_manager_duyet, ly_do_tu_choi, nguoi_tu_choi, tu_choi_o_buoc, tu_choi_luc, po, de_nghi_mua_hang (tóm tắt), nguoi_mua_hang, ngay_mua_hang`.
 
 `order_items`:
 - PK `item_id`, unique `(session_id, ma_bravo)`.
@@ -513,6 +520,13 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 - Đợt có miền + nhóm thuộc phạm vi phải chọn CSH hợp lệ: CSH có lô ở ít nhất một nhóm của đợt.
 - Với các nhóm này, Kho DA, Kho GU, Tổng tồn và Gợi ý tính theo lô của CSH đó. Mã không có lô của CSH thì tồn = 0 nhưng vẫn hiện để đặt hàng.
 - Ký gửi và đi đường không có CSH, giữ nguyên.
+
+**B11. Loại hàng của đợt** (`order_sessions.loai_hang`, hằng số `LOAI_HANG` ở `order-api`), theo cột `dm_vat_tu.phan_loai`:
+- `TIEU_HAO` (Tiêu hao, mặc định): `DISPOSABLE`, `IMPLANT`. Mã để trống `phan_loai` cũng tính là Tiêu hao.
+- `CCDC_TB` (CCDC/Thiết bị): `CCDC`, `THIẾT BỊ`, `KHÁC`.
+- Giá trị khác (`TRAINING`, `DỊCH VỤ KHÁC`) không thuộc loại nào, không hiện ở đợt mới.
+- Vẫn cần `dat_hang = true`: mã CCDC / thiết bị chưa bật đặt hàng thì không hiện trong đợt.
+- Đợt tạo trước 2026-12-31 có `loai_hang` NULL: không lọc theo loại hàng.
 
 **B11. Phạm vi**: AM theo miền + BU; PM theo scope; mọi role theo `users.nhom_san_pham` nếu có. Server chặn cả đọc và ghi; frontend hiển thị chỉ đọc khi không có action. PM và Manager chỉ xác nhận, phê duyệt, từ chối được đợt có ít nhất 1 nhóm trong phạm vi của mình, hoặc đợt "tất cả nhóm"; PM chưa có scope thì không duyệt được đợt nào.
 
@@ -738,6 +752,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 | Thời gian | `ngay_mo` |
 | Tạo bởi | `tao_boi` (hiển thị họ tên từ `shared.users`) |
 | BU | `bu` |
+| Loại hàng | `loai_hang` |
 | Nhóm SP | `nhom_san_pham` |
 | Miền | `mien` |
 | Chủ sở hữu | `csh_dklh` |
