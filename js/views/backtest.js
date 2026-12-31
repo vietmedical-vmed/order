@@ -7,11 +7,16 @@
 // "Cấu hình hiện hành": k1/k2/N/lt theo override của từng nhóm (như order-api), TB KH theo cửa
 // sổ MẶC ĐỊNH (như cache usage_indicators). Đổi bộ lọc / hệ số chỉ tính lại ở client; đổi mốc
 // phải bấm "Chạy".
+// Mốc T sớm nhất = MIN_ASOF (tháng bắt đầu dùng app đặt hàng). TB TH tại mốc vẫn dùng SL các
+// tháng trước đó. Định nghĩa và tiêu chuẩn đánh giá: PRD mục 8.1.
 import { $, $$, esc, fmt, viCmp, debounce } from '../utils.js';
 import { rpc, rpcOpts } from '../api.js';
 import { state } from '../state.js';
 import { toast } from '../toast.js';
 import { loadSheetJS } from '../export-excel.js';
+
+const MIN_ASOF = '2026-08';        // app dùng từ 8/2026: không kiểm chứng mốc trước tháng này
+const MAX_MOC = 24;                // số mốc tối đa mỗi lần chạy
 
 const _cache = new Map();          // 'loại hàng|asof' -> kết quả RPC
 let _runSeq = 0;                   // lượt chạy mới nhất (đổi Phân loại giữa chừng thì bỏ lượt cũ)
@@ -35,6 +40,15 @@ const clampInt = (v, lo, hi, d) => { const n = parseInt(v, 10); return isFinite(
 
 const defLt = () => rnd(_cfg?.leadtime_thang_default ?? _cfg?.so_thang_dat_default ?? 3);
 const defN = () => Math.max(1, rnd(_cfg?.so_thang_dat_default ?? 3));
+
+// Cửa sổ ngắn nhất (leadtime + số tháng đặt) trong cấu hình mặc định và các nhóm có override.
+function shortestWindow() {
+  const o = { mode: 'cfg' };
+  return Math.min(defLt() + defN(), ...Object.keys(_cfg?.groups || {}).map(g => {
+    const p = paramsFor(o, g);
+    return p.lt + p.n;
+  }));
+}
 
 function opts() {
   return {
@@ -67,9 +81,12 @@ export async function initBacktestView() {
   $('#btN').value = defN();
   $('#btK1').value = _cfg?.k1 ?? 0.8;
   $('#btK2').value = _cfg?.k2 ?? 0.2;
-  // Mốc muộn nhất có đủ thực tế cho cửa sổ mặc định: tháng trước tháng hiện tại − (lt + N − 1).
-  const maxT = nowVnMonth() - 1 - (defLt() + defN() - 1);
-  $('#btFrom').value = _range?.from || mStr(maxT - 5);
+  // Mặc định chạy từ MIN_ASOF đến mốc muộn nhất mà nhóm có cửa sổ ngắn nhất đã đủ thực tế:
+  // tháng trước tháng hiện tại − (lt + N − 1). Nhóm cửa sổ dài hơn tự bị bỏ qua ở mốc chưa đủ.
+  const minT = mIdx(MIN_ASOF);
+  const maxT = Math.max(minT, nowVnMonth() - shortestWindow());
+  $('#btFrom').min = $('#btTo').min = MIN_ASOF;
+  $('#btFrom').value = _range?.from || mStr(Math.max(minT, maxT - MAX_MOC + 1));
   $('#btTo').value = _range?.to || mStr(maxT);
 
   $('#btRun').addEventListener('click', runBacktest);
@@ -105,8 +122,14 @@ export async function runBacktest() {
   if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) { toast('Chọn mốc từ / đến', 'error'); return; }
   let a = mIdx(from), b = mIdx(to);
   if (a > b) [a, b] = [b, a];
-  if (b - a > 23) { toast('Tối đa 24 mốc mỗi lần chạy', 'error'); return; }
-  _range = { from, to };
+  const minT = mIdx(MIN_ASOF);
+  if (a < minT) {
+    a = minT; b = Math.max(b, minT);
+    $('#btFrom').value = mStr(a); $('#btTo').value = mStr(b);
+    toast(`Chỉ kiểm chứng từ mốc ${MIN_ASOF} (tháng bắt đầu dùng app)`, 'error');
+  }
+  if (b - a >= MAX_MOC) { toast(`Tối đa ${MAX_MOC} mốc mỗi lần chạy`, 'error'); return; }
+  _range = { from: mStr(a), to: mStr(b) };
   const months = [];
   for (let i = a; i <= b; i++) months.push(mStr(i));
 

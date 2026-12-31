@@ -14,6 +14,7 @@
 | Mảng | Thay đổi chính |
 |---|---|
 | Tạo đợt | Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị. Đợt chỉ gồm vật tư thuộc loại đã chọn (B21, sql/31). |
+| Kiểm chứng gợi ý | Chỉ kiểm chứng từ mốc **2026-08**, tháng bắt đầu dùng app. Định nghĩa, logic và tiêu chuẩn đánh giá viết chi tiết ở mục 8.1. |
 
 ### 0.1 Bản 2.1 (2026-11-20 → 2026-12-10)
 
@@ -375,10 +376,12 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 - Bấm vật tư: panel bên phải liệt kê các đợt đã đặt (tên đợt, miền, trạng thái, ngày mở, SL), tổng SL, giá trị, đơn giá, chia miền.
 - Xuất Excel 2 sheet (Số lượng, Giá trị) có dòng tổng nhóm và tổng cộng.
 
-**M6. Kiểm chứng gợi ý (Admin)** — chọn dải mốc T; server (RPC `backtest_goi_y`) tính lại chỉ số chỉ bằng dữ liệu có trước T, kèm SL thực tế T…T+17. Client áp hệ số + cửa sổ:
-- Dự báo = `(k1·TB TH + k2·TB KH) × N`, so với Thực tế = Σ SL các tháng `T+lt … T+lt+N−1`.
-- Gợi ý = `max(0, Dự báo + Safety − Tồn tại T)`, Safety = `(k1·TB TH + k2·TB KH) × Safety stock (tháng) của nhóm`; Tồn cuối = `Tồn + Gợi ý − Σ thực tế` (< 0 = hết hàng).
-- Chỉ số tổng hợp WAPE; dò lưới k1/k2 (bước 0,1) tìm cặp WAPE thấp nhất. Lọc BU / nhóm / miền. Xuất Excel.
+**M6. Kiểm chứng gợi ý (Admin)** — đặt lại công thức Gợi ý vào từng tháng T đã qua, rồi so với SL thực tế sau đó. Định nghĩa, công thức và tiêu chuẩn đánh giá: mục 8.1.
+- Chọn dải mốc T, sớm nhất `2026-08`, tối đa 24 mốc mỗi lần chạy. Chọn mốc sớm hơn thì màn tự đưa về `2026-08` và báo cho người dùng.
+- Dải mặc định: từ `2026-08` đến mốc muộn nhất mà nhóm có cửa sổ ngắn nhất đã đủ thực tế.
+- Lọc loại hàng, miền, BU, nhóm SP. Chọn hệ số theo cấu hình hiện hành hoặc tự nhập k1 / k2 / leadtime / số tháng đặt. Ba tuỳ chọn thử cách tính TB TH và TB KH (8.1.5).
+- Kết quả: 4 thẻ chỉ số, bảng theo mốc, bảng theo nhóm SP (kèm cặp k1/k2 tốt nhất), bảng chi tiết sản phẩm tại 1 mốc. Xuất Excel 3 sheet.
+- Đổi mốc phải bấm "Chạy". Đổi bộ lọc hoặc hệ số thì màn tính lại ngay, không gọi server.
 
 **M7. Cấu hình hệ thống (Admin; PM giới hạn)** — xem F7.
 
@@ -569,6 +572,126 @@ goi_y_dat     = round(goi_y_sp × ty_le_sd_pct / 100)
 
 **B20. Rate limit đăng nhập**: theo `(username, IP)`, cửa sổ 15 phút, vượt ngưỡng trả HTTP 429.
 
+**B22. Mốc bắt đầu kiểm chứng gợi ý** là `2026-08` (hằng số `MIN_ASOF` ở `js/views/backtest.js`), vì app bắt đầu được dùng từ tháng đó. Không kiểm chứng mốc trước tháng này. Chi tiết ở 8.1.
+
+### 8.1 Kiểm chứng gợi ý
+
+#### 8.1.1 Mục đích và phạm vi
+
+Trả lời câu hỏi: nếu đặt hàng đúng theo Gợi ý ở tháng T thì lượng dự báo có sát nhu cầu thật không, và tồn có đủ dùng không. Kết quả là căn cứ để chỉnh k1, k2, số tháng đặt và safety stock ở màn Cấu hình.
+
+- Kiểm chứng **công thức**, không chấm số lượng AM / PM / Manager đã nhập hay đã duyệt.
+- Tính ở mức **sản phẩm × miền**, là mức app tính Gợi ý trước khi chia về từng mã theo %SD. Không kiểm chứng bước chia %SD.
+- Chỉ gồm vật tư `dat_hang = true`, có `san_pham` và thuộc loại hàng đang chọn (B21).
+- Chỉ đọc dữ liệu. Không đổi đợt, không đổi cấu hình.
+
+#### 8.1.2 Định nghĩa
+
+| Khái niệm | Định nghĩa |
+|---|---|
+| **Mốc T** | Tháng giả định đặt hàng, coi như đang đứng ở đầu tháng T. Sớm nhất `2026-08`. |
+| **Leadtime (lt)** | Số tháng từ lúc đặt đến lúc hàng về, làm tròn về số nguyên (1,5 thành 2), tối đa 12. |
+| **Số tháng đặt (N)** | Số tháng nhu cầu mà lần đặt phải đủ dùng, làm tròn về số nguyên, tối thiểu 1. |
+| **Cửa sổ thực tế** | Các tháng hàng về và được dùng: `T+lt … T+lt+N−1`. Ví dụ T = 2026-08, lt = 3, N = 3 thì cửa sổ là 2026-11 đến 2027-01. |
+| **Dự báo** | Nhu cầu theo công thức cho cả cửa sổ, chưa cộng safety stock. |
+| **Thực tế** | Tổng SL thực hiện ròng (đã trừ hàng trả) trong cửa sổ. |
+| **Tồn tại T** | Tổng tồn theo snapshot sớm nhất trong tháng T của từng miền. |
+| **Tồn cuối** | Tồn mô phỏng ở cuối cửa sổ nếu đã đặt đúng Gợi ý. Nhỏ hơn 0 là hết hàng. |
+| **Tháng đủ dữ liệu** | Đến tháng nhỏ nhất trong ba tháng: tháng cuối của `sv`, tháng cuối của `hoa_don_bovattu`, tháng liền trước tháng hiện tại. |
+| **Lượt đánh giá** | 1 sản phẩm tại 1 mốc. Chọn "Cả 2 miền" thì cộng hai miền thành 1 lượt; chọn một miền thì chỉ tính miền đó. |
+
+#### 8.1.3 Mốc bắt đầu 2026-08
+
+- App có đợt đặt hàng đầu tiên và snapshot tồn đầu tiên trong tháng 8/2026. Trước đó không có tồn để mô phỏng và không có lần đặt nào theo Gợi ý.
+- Giới hạn này áp cho **mốc T**. TB TH tại mốc vẫn dùng SL thực hiện 6 hoặc 12 tháng trước T, tức là có đọc dữ liệu trước 8/2026.
+- Mỗi nhóm được chấm khi cửa sổ thực tế của nhóm đã đủ dữ liệu. Với cấu hình ngày 2026-12-31, mốc đầu tiên `2026-08` được chấm như sau:
+
+| Leadtime / N | Nhóm | Cửa sổ thực tế của mốc 2026-08 | Chấm được khi đã nạp đủ dữ liệu tháng |
+|---|---|---|---|
+| 2 / 2 | BXMCS, BSC - IC, BSC - IO, NSK Arthrex, NSTQ - Applied, TH DHM / DSA / DMĐ - Medtronic, Cột sống Ulrich | 2026-10 → 2026-11 | 2026-11 (đã đủ) |
+| 3 / 2 | CSVT - S&N | 2026-11 → 2026-12 | 2026-12 |
+| 3 / 3 | Khớp UOC, CTTM Khác và nhóm dùng mặc định | 2026-11 → 2027-01 | 2027-01 |
+| 4 / 4 | Khớp Zimmer | 2026-12 → 2027-03 | 2027-03 |
+
+#### 8.1.4 Logic tính
+
+**Bước 1, server** (RPC `backtest_goi_y`, sql/33): tại mỗi mốc T, tính lại các số sau.
+
+| Số | Cách tính |
+|---|---|
+| TB TH | Từng mã: Σ SL các tháng có phát sinh dương ÷ số tháng đó, làm tròn, rồi cộng theo sản phẩm. Cửa sổ kết thúc ở `T−1`: 6 tháng với mã "Hay sử dụng", 12 tháng với mã khác. Nguồn như B12. |
+| KH từng tháng | `sale_target` các tháng `T … T+17`, ưu tiên `sl_ke_hoach_update`, không có thì lấy `sl_ke_hoach_dau_nam`. Sản phẩm thuộc bộ thì cộng theo bộ. |
+| Tồn tại T | `DA + ký gửi`. Loại CCDC/Thiết bị cộng thêm `Kho CCDC + KG CCDC`. |
+| Thực tế từng tháng | Σ SL ròng các tháng `T … T+17`. Tháng chưa đủ dữ liệu để trống, không tính là 0. |
+
+**Bước 2, trình duyệt**: áp hệ số của từng nhóm.
+```
+nhu_cau_thang = k1·TB_TH + k2·TB_KH
+du_bao        = nhu_cau_thang × N
+thuc_te       = Σ SL các tháng T+lt … T+lt+N−1
+goi_y         = max(0, round(du_bao + nhu_cau_thang × safety_stock − ton_T))
+ton_cuoi      = ton_T + goi_y − Σ SL các tháng T … T+lt+N−1
+```
+- `goi_y` cùng công thức với B12.
+- TB KH mặc định lấy cửa sổ theo leadtime và số tháng đặt **chung**, giống cache `usage_indicators` mà app đang dùng.
+- Cửa sổ thực tế chưa đủ dữ liệu thì dòng đó không vào chỉ số nào. Màn hình ghi rõ mốc nào bị bỏ hoặc chỉ chấm được một số nhóm.
+
+#### 8.1.5 Tuỳ chọn thử nghiệm
+
+| Tuỳ chọn | Tác dụng |
+|---|---|
+| Hệ số "Tự nhập cho mọi nhóm" | Dùng chung k1, k2, leadtime, N tự nhập. TB KH theo leadtime và N này. Safety stock vẫn theo cấu hình nhóm. |
+| TB TH chia đủ số tháng cửa sổ | Chia cho mọi tháng trong cửa sổ có nguồn dữ liệu, kể cả tháng không phát sinh. Hợp để thử với mã dùng thưa. |
+| TB KH chỉ dùng KH đầu năm | Bỏ kế hoạch cập nhật, tránh dùng kế hoạch đã sửa sau mốc T. |
+| TB KH theo cửa sổ của nhóm | Lấy leadtime và N của nhóm thay cho mức chung. |
+
+Các tuỳ chọn chỉ có tác dụng trên màn này. Muốn áp dụng thật phải đổi cấu hình hoặc sửa công thức.
+
+#### 8.1.6 Chỉ số và tiêu chuẩn đánh giá
+
+Lượt có Thực tế = 0 và Dự báo làm tròn = 0 bị loại khỏi WAPE, Bias và ±20%.
+
+| Chỉ số | Công thức | Tốt (xanh) | Cần theo dõi (vàng) | Kém (đỏ) |
+|---|---|---|---|---|
+| **WAPE** | `Σ\|Dự báo − Thực tế\| ÷ Σ Thực tế` | ≤ 30% | trên 30% đến 50% | > 50% |
+| **Bias** | `(Σ Dự báo − Σ Thực tế) ÷ Σ Thực tế` | trong ±10% | ngoài ±10% đến ±25% | ngoài ±25% |
+| **Hết hàng (mô phỏng)** | Số lượt có Tồn cuối < 0 ÷ số lượt có Tồn cuối | ≤ 10% | không có mức này | > 10% |
+| **SP lệch trong ±20%** | Số lượt lệch không quá 20% Thực tế ÷ số lượt có Thực tế > 0 | chưa đặt ngưỡng | | |
+| **Tồn cuối > 1 kỳ đặt** | Số lượt có Tồn cuối > Thực tế của cửa sổ (Thực tế > 0) ÷ số lượt có Tồn cuối | chưa đặt ngưỡng | | |
+
+Cách đọc:
+- **WAPE** đo độ lớn sai số, tính theo sản lượng nên sản phẩm bán nhiều có trọng số lớn hơn.
+- **Bias** đo chiều lệch. Dương là dự báo thừa, có nguy cơ tồn đọng. Âm là dự báo thiếu, có nguy cơ hết hàng.
+- WAPE cao mà Bias gần 0: sai số hai chiều bù nhau, cần xem từng sản phẩm. WAPE cao và Bias lớn: công thức lệch hẳn một phía, xem lại hệ số.
+- **Hết hàng** và **Tồn cuối > 1 kỳ đặt** phải đọc cùng nhau. Tăng safety stock làm giảm số thứ nhất nhưng làm tăng số thứ hai. Safety stock không làm đổi WAPE và Bias.
+- Thẻ WAPE ghi thêm WAPE khi chỉ dùng TB TH (k1 = 1, k2 = 0) và khi chỉ dùng TB KH (k1 = 0, k2 = 1). Công thức kết hợp nên thấp hơn cả hai.
+
+**k1 / k2 tốt nhất**: thử 121 cặp (k1 và k2 từ 0 đến 1, bước 0,1), giữ nguyên cửa sổ, lấy cặp có WAPE thấp nhất trên các mốc đã đủ thực tế. Đây là cặp khớp nhất với quá khứ, không bảo đảm tốt nhất cho tương lai.
+
+**Điều kiện đổi cấu hình** *(đề xuất, chờ chủ sở hữu sản phẩm chốt)*, đủ cả ba:
+1. Nhóm có ít nhất 3 mốc đã đủ thực tế.
+2. Cặp hệ số mới giảm WAPE ít nhất 5 điểm % so với cặp đang dùng.
+3. Bias và tỷ lệ hết hàng không chuyển sang mức kém hơn.
+
+**Số nền** đo ngày 2026-12-31: mốc `2026-08`, loại Tiêu hao, cả 2 miền gộp, cấu hình hiện hành, chỉ gồm các nhóm có cửa sổ 2 / 2.
+
+| WAPE | Bias | SP trong ±20% | Hết hàng (mô phỏng) |
+|---|---|---|---|
+| 58% (kém) | +23% (cần theo dõi) | 16% | 16% (kém) |
+
+WAPE, Bias và ±20% tính trên 175 lượt; hết hàng tính trên 224 lượt. Mới có 1 mốc nên chưa đủ căn cứ để đổi hệ số.
+
+#### 8.1.7 Giới hạn cần biết khi đọc kết quả
+
+- Mọi mốc dùng **cấu hình hiện hành**, không dùng cấu hình có hiệu lực lúc đó (khác B14). Danh mục, mức độ sử dụng và bộ vật tư cũng lấy bản hiện tại.
+- Kế hoạch có thể đã bị sửa sau mốc T. Dùng tuỳ chọn "KH đầu năm" để kiểm tra ảnh hưởng.
+- Tháng chưa có `sale_target` tính là 0. Kế hoạch hiện có đến 2027-03, nên với cửa sổ chung 3 / 3, TB KH từ mốc 2026-11 trở đi bị thấp cho đến khi nạp kế hoạch năm sau.
+- Snapshot tồn có thể không rơi vào đầu tháng, ví dụ mốc 2026-09 dùng tồn ngày 2026-09-17. Mô phỏng vẫn trừ SL của cả tháng T, nên tỷ lệ hết hàng ở các mốc này có thể bị cao hơn thật.
+- Tồn cuối không tính hàng đi đường và các lần đặt khác trong thời gian chờ. Chỉ số chỉ xét cuối cửa sổ, không phát hiện hết hàng giữa chừng.
+- Không tách tồn theo chủ sở hữu ĐKLH (B10), nên có thể khác Gợi ý của đợt Miền Nam nhóm Khớp UOC / NSK Arthrex.
+- Chọn "Cả 2 miền" thì sai số hai miền có thể bù nhau. Nên xem thêm từng miền trước khi kết luận.
+- Thực tế là lượng đã xuất dùng. Thời gian hết hàng thật làm Thực tế thấp hơn nhu cầu.
+
 ---
 
 ## 9. Yêu cầu phi chức năng (Non-functional)
@@ -675,7 +798,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 
 **Chất lượng dữ liệu & gợi ý**
 - SKU có `%SD` ≥ 95%; nhóm sản phẩm có cấu hình Safety stock ≥ 90%.
-- WAPE của công thức gợi ý trên tab Kiểm chứng giảm theo thời gian.
+- WAPE của công thức gợi ý trên tab Kiểm chứng giảm theo thời gian, tính từ mốc 2026-08 (ngưỡng và số nền ở 8.1.6).
 - Số lần Admin ghi đè (`ADMIN_SAVE`) giảm về 0.
 
 **Trải nghiệm**
@@ -749,7 +872,9 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 | **DM** | Đề nghị mua hàng trên Bravo |
 | **PO** | Purchase Order trên Bravo |
 | **Snapshot logistics** | Bộ số đi đường / ký gửi chốt tại 1 ngày |
-| **WAPE** | Sai số tuyệt đối có trọng số, chỉ số đánh giá dự báo ở tab Kiểm chứng |
+| **WAPE** | Sai số tuyệt đối có trọng số, chỉ số đánh giá dự báo ở tab Kiểm chứng (8.1.6) |
+| **Bias** | Độ lệch hệ thống của dự báo: dương là dự báo thừa, âm là dự báo thiếu (8.1.6) |
+| **Mốc T** | Tháng giả định đặt hàng khi kiểm chứng gợi ý, sớm nhất 2026-08 (8.1.2) |
 
 ### 13.2 Ánh xạ UI ↔ Cột DB
 
