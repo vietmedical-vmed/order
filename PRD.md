@@ -13,7 +13,7 @@
 
 | Mảng | Thay đổi chính |
 |---|---|
-| Tạo đợt | Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị. Đợt chỉ gồm vật tư thuộc loại đã chọn (B11, sql/31). |
+| Tạo đợt | Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị. Đợt chỉ gồm vật tư thuộc loại đã chọn (B21, sql/31). |
 
 ### 0.1 Bản 2.1 (2026-11-20 → 2026-12-10)
 
@@ -204,7 +204,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
 ### 5.2 Luồng chính
 
 **F1. Tạo đợt**
-1. Người dùng bấm "Tạo đợt mới", chọn miền (1 miền hoặc cả 2 miền), BU (mặc định `users.bu`), một hoặc nhiều nhóm sản phẩm (hoặc "Tất cả nhóm"). Danh sách nhóm lọc theo BU đã chọn. Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị — xem B11.
+1. Người dùng bấm "Tạo đợt mới", chọn miền (1 miền hoặc cả 2 miền), BU (mặc định `users.bu`), một hoặc nhiều nhóm sản phẩm (hoặc "Tất cả nhóm"). Danh sách nhóm lọc theo BU đã chọn. Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị — xem B21.
 2. Nếu miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô thuộc loại hàng + nhóm sản phẩm đã chọn (không chọn nhóm = mọi nhóm của BU); đổi loại hàng hoặc nhóm thì danh sách đổi theo, server từ chối CSH ngoài danh sách; không có lựa chọn "Không có thông tin".
 3. Server tự đặt tên đợt (form chỉ hiện bản xem trước):
    `T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị] [· CSH {chủ sở hữu}] · Đợt {n}`
@@ -521,7 +521,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 - Với các nhóm này, Kho DA, Kho GU, Tổng tồn và Gợi ý tính theo lô của CSH đó. Mã không có lô của CSH thì tồn = 0 nhưng vẫn hiện để đặt hàng.
 - Ký gửi và đi đường không có CSH, giữ nguyên.
 
-**B11. Loại hàng của đợt** (`order_sessions.loai_hang`, hằng số `LOAI_HANG` ở `order-api`), theo cột `dm_vat_tu.phan_loai`:
+**B21. Loại hàng của đợt** (`order_sessions.loai_hang`, hằng số `LOAI_HANG` ở `order-api`), theo cột `dm_vat_tu.phan_loai`:
 - `TIEU_HAO` (Tiêu hao, mặc định): `DISPOSABLE`, `IMPLANT`. Mã để trống `phan_loai` cũng tính là Tiêu hao.
 - `CCDC_TB` (CCDC/Thiết bị): `CCDC`, `THIẾT BỊ`, `KHÁC`.
 - Giá trị khác (`TRAINING`, `DỊCH VỤ KHÁC`) không thuộc loại nào, không hiện ở đợt mới.
