@@ -205,9 +205,9 @@ DRAFT ──────────► SUBMITTED ◄─────────
 
 **F1. Tạo đợt**
 1. Người dùng bấm "Tạo đợt mới", chọn miền (1 miền hoặc cả 2 miền), BU (mặc định `users.bu`), một hoặc nhiều nhóm sản phẩm (hoặc "Tất cả nhóm"). Danh sách nhóm lọc theo BU đã chọn. Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị — xem B21.
-2. Nếu miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô thuộc loại hàng + nhóm sản phẩm đã chọn (không chọn nhóm = mọi nhóm của BU); đổi loại hàng hoặc nhóm thì danh sách đổi theo, server từ chối CSH ngoài danh sách; không có lựa chọn "Không có thông tin".
+2. Đợt Tiêu hao có miền + nhóm thuộc phạm vi chủ sở hữu ĐKLH (hiện tại: Miền Nam, nhóm Khớp UOC hoặc NSK Arthrex), bắt buộc chọn chủ sở hữu. Danh sách chủ sở hữu = các CSH đang có lô Tiêu hao thuộc nhóm sản phẩm đã chọn (không chọn nhóm = mọi nhóm của BU); đổi nhóm thì danh sách đổi theo, server từ chối CSH ngoài danh sách; không có lựa chọn "Không có thông tin". Đợt CCDC/Thiết bị không chọn chủ sở hữu.
 3. Server tự đặt tên đợt (form chỉ hiện bản xem trước):
-   `T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị] [· CSH {chủ sở hữu}] · Đợt {n}`
+   `T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị | · CSH {chủ sở hữu}] · Đợt {n}`
    - Đợt Tiêu hao không ghi loại hàng vào tên.
    - Tháng/năm theo giờ Việt Nam. Hơn 3 nhóm: 2 nhóm đầu + `+N`. Miền ghi mã `MB` / `MN`.
    - `n` = số đợt lớn nhất cùng phần đầu + 1. Cặp đợt MB/MN tạo cùng lúc chỉ khác phần miền, dùng chung số `n`.
@@ -517,6 +517,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 **B9. Tên đợt** do server đặt theo mẫu ở F1; tên client gửi lên bị bỏ qua.
 
 **B10. Chủ sở hữu ĐKLH** (hằng số `CSH_MIENS = {MN}`, `CSH_GROUPS = {khớp uoc, nsk arthrex}`):
+- Chỉ áp cho đợt Tiêu hao. Đợt CCDC/Thiết bị không chọn CSH, tồn tính mọi lô (kể cả lô chưa điền CSH).
 - Đợt có miền + nhóm thuộc phạm vi phải chọn CSH hợp lệ: CSH có lô ở ít nhất một nhóm của đợt.
 - Với các nhóm này, Kho DA, Kho GU, Tổng tồn và Gợi ý tính theo lô của CSH đó. Mã không có lô của CSH thì tồn = 0 nhưng vẫn hiện để đặt hàng.
 - Ký gửi và đi đường không có CSH, giữ nguyên.
@@ -527,7 +528,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 - Giá trị khác (`TRAINING`, `DỊCH VỤ KHÁC`) không thuộc loại nào, không hiện ở đợt mới.
 - Vẫn cần `dat_hang = true`: mã CCDC / thiết bị chưa bật đặt hàng thì không hiện trong đợt.
 - Đợt tạo trước 2026-12-31 có `loai_hang` NULL: không lọc theo loại hàng.
-- Đợt CCDC/Thiết bị: `Tổng tồn = Kho DA + Ký gửi + Kho CCDC + KG CCDC` (RPC `stock_ccdc_agg`, sql/32); MoI và Gợi ý tính theo tổng này. Màn hình và Excel có thêm 2 cột Kho CCDC, KG CCDC. Đợt gắn CSH thì 2 kho này chỉ tính lô của CSH đó. Đợt Tiêu hao, đợt cũ và Bảng thông tin giữ `DA + ký gửi`.
+- Đợt CCDC/Thiết bị: `Tổng tồn = Kho DA + Ký gửi + Kho CCDC + KG CCDC` (RPC `stock_ccdc_agg`, sql/32); MoI và Gợi ý tính theo tổng này. Màn hình và Excel có thêm 2 cột Kho CCDC, KG CCDC. Đợt Tiêu hao, đợt cũ và Bảng thông tin giữ `DA + ký gửi`.
 
 **B11. Phạm vi**: AM theo miền + BU; PM theo scope; mọi role theo `users.nhom_san_pham` nếu có. Server chặn cả đọc và ghi; frontend hiển thị chỉ đọc khi không có action. PM và Manager chỉ xác nhận, phê duyệt, từ chối được đợt có ít nhất 1 nhóm trong phạm vi của mình, hoặc đợt "tất cả nhóm"; PM chưa có scope thì không duyệt được đợt nào.
 

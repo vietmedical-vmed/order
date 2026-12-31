@@ -1609,7 +1609,7 @@ let _cshOpts = null;
 async function loadCshOptions() {
   if (_cshOpts) return _cshOpts;
   try { _cshOpts = await rpc('listCshOptions', 'MN'); }
-  catch (e) { console.warn('[listCshOptions]', e); _cshOpts = { miens: [], groups: [], owners_by_loai: {} }; }
+  catch (e) { console.warn('[listCshOptions]', e); _cshOpts = { miens: [], groups: [], owners_by_group: {} }; }
   return _cshOpts;
 }
 
@@ -1626,7 +1626,9 @@ function sessionGroupKeys() {
   return (ticked.length ? ticked : all).map(x => x.value.trim().toLowerCase());
 }
 
+// CSH chỉ áp cho đợt Tiêu hao; đợt CCDC/Thiết bị không chọn CSH.
 function sessionCshNeeded() {
+  if (sessionLoaiHang() !== LOAI_HANG_DEFAULT) return false;
   const o = _cshOpts;
   if (!o || !o.groups || !o.groups.length) return false;
   const targetMiens = state.user.role === 'AM' ? [state.mien] : ['MB', 'MN'];
@@ -1634,13 +1636,12 @@ function sessionCshNeeded() {
   return sessionGroupKeys().some(g => o.groups.includes(g));
 }
 
-// Chỉ hiện CSH có lô thuộc loại hàng + nhóm của đợt; đổi loại/nhóm mà CSH đang chọn không còn hợp lệ thì bỏ chọn.
+// Chỉ hiện CSH có lô Tiêu hao thuộc nhóm của đợt; đổi nhóm mà CSH đang chọn không còn hợp lệ thì bỏ chọn.
 function renderSessionCshOptions() {
   const sel = $('#modalSessCsh');
   if (!sel) return;
-  // Server chưa trả owners_by_loai (frontend lên trước edge function) -> dùng danh sách cũ.
-  const o = _cshOpts || {};
-  const byGroup = o.owners_by_loai ? (o.owners_by_loai[sessionLoaiHang()] || {}) : o.owners_by_group;
+  // Server chưa trả owners_by_group (frontend lên trước edge function) -> dùng danh sách gộp.
+  const o = _cshOpts || {}, byGroup = o.owners_by_group;
   const owners = byGroup
     ? [...new Set(sessionGroupKeys().flatMap(g => byGroup[g] || []))].sort((a, b) => a.localeCompare(b, 'vi'))
     : (o.owners || []);
@@ -1670,7 +1671,7 @@ async function populateSessionCshOptions() {
 
 // Tên đợt theo mẫu cố định — SERVER tự đặt khi tạo (buildSessionName trong order-api),
 // form chỉ hiển thị bản xem trước, không sửa được:
-//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị] [· CSH {chủ sở hữu}] · Đợt {n}
+//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị | · CSH {chủ sở hữu}] · Đợt {n}
 // AM tạo cho miền của mình; vai trò khác tạo cả 2 miền -> xem trước ghi "MB/MN" (server đặt
 // 2 tên riêng, chung số n). n = số thứ tự kế tiếp trong các đợt đã có cùng phần đầu. Client chỉ
 // thấy các đợt mình được xem nên n trên form có thể lệch; tên thật lấy theo server.
@@ -1720,7 +1721,7 @@ function openCreateSessionModal() {
     $('#modalSessNhomList').addEventListener('change', refreshSuggestedName);
     $('#modalSessBU').addEventListener('change', refreshSuggestedName);
     $('#modalSessCsh').addEventListener('change', refreshSuggestedName);
-    // Đổi loại hàng có thể đổi danh sách CSH -> cập nhật lại cả ô CSH lẫn tên xem trước.
+    // Đợt CCDC/Thiết bị không chọn CSH -> đổi loại hàng thì ẩn / hiện ô CSH và đổi tên xem trước.
     $$('input[name="modalSessLoai"]').forEach(r => r.addEventListener('change', () => { syncSessionCshField(); refreshSuggestedName(); }));
   }
   $$('input[name="modalSessLoai"]').forEach(r => { r.checked = r.value === LOAI_HANG_DEFAULT; });

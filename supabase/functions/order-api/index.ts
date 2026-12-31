@@ -436,7 +436,7 @@ function parseLoaiHang(v: any): LoaiHang {
 }
 
 // Tên đợt theo mẫu cố định (server tự đặt, bỏ qua tên client gửi lên):
-//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị] [· CSH {chủ sở hữu}] · Đợt {n}
+//   T{tháng}/{năm} · {MÃ BU} · {MIỀN} · {nhóm SP | Tất cả nhóm} [· CCDC/Thiết bị | · CSH {chủ sở hữu}] · Đợt {n}
 // Loại hàng chỉ ghi vào tên khi khác mặc định (đợt Tiêu hao giữ nguyên mẫu tên cũ). Tháng/năm theo giờ Việt Nam. >3 nhóm -> 2 nhóm đầu + "+N". n = số "Đợt n" lớn nhất
 // trong các đợt đã có cùng phần đầu (của mọi miền được tạo cùng lúc) + 1, nên cặp MB/MN
 // tạo cùng lúc dùng chung số n. Trả về { [miền]: tên }.
@@ -506,11 +506,11 @@ async function createSessionRow(supa: SupabaseClient, u: any, mien: string, nhom
     }
   }
   if (grp) row.nhom_san_pham = grp;
-  // Miền/nhóm bật CSH: bắt buộc chọn chủ sở hữu ĐKLH (xuất xứ); ngoài phạm vi -> bỏ qua.
-  if (await sessionNeedsCsh(supa, mien, grp, sessionBu)) {
+  // Đợt Tiêu hao ở miền/nhóm bật CSH: bắt buộc chọn chủ sở hữu ĐKLH (xuất xứ); ngoài phạm vi -> bỏ qua.
+  if (await sessionNeedsCsh(supa, mien, grp, sessionBu, loaiHang)) {
     const csh = String(cshDklh || "").trim();
     if (!csh) throw new Error("Vui lòng chọn chủ sở hữu ĐKLH (xuất xứ) cho miền " + mien);
-    const byGroup = (await cshOwnersByLoai(supa, mien))[loaiHang];
+    const byGroup = await cshOwnersByGroup(supa, mien);
     const groups = grp ? [...parseScope(grp)] : (await listOrderGroups(supa, sessionBu)).map(normGroup);
     if (!groups.some((g) => (byGroup[g] || []).includes(csh))) {
       throw new Error("Chủ sở hữu ĐKLH không có lô " + loaiHangLabel(loaiHang) + " nào thuộc nhóm sản phẩm của đợt: " + csh);
@@ -774,43 +774,38 @@ async function ccdcStockRows(supa: SupabaseClient, mien: string, ngayMo?: string
 const CSH_MIENS = new Set(["MN"]);
 const CSH_GROUPS = new Set(["khớp uoc", "nsk arthrex"]);
 const usesCsh = (mien: string, nhom: string) => CSH_MIENS.has(mien) && CSH_GROUPS.has(normGroup(nhom));
+// CSH chỉ áp cho hàng Tiêu hao: đợt CCDC/Thiết bị không chọn CSH, tồn tính mọi lô.
+// Đợt cũ / Bảng thông tin (loaiHang rỗng) giữ như trước.
+const loaiUsesCsh = (loaiHang?: string | null) => loaiHang !== "CCDC_TB";
 
 // Tồn kho (DA) / vét thầu (GU) theo chủ sở hữu: { maKey: { csh: { ton_kho, hang_vet_thau } } }.
-// csh = "" là lô chưa có thông tin chủ sở hữu. Đợt CCDC/Thiết bị có thêm kho_ccdc, kg_ccdc.
-async function cshStockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string | null, loaiHang?: string | null) {
-  const [data, ccdc] = await Promise.all([
-    rpcAll(supa, "stock_csh_agg", { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "csh"]),
-    ccdcStockRows(supa, mien, ngayMo, loaiHang),
-  ]);
+// csh = "" là lô chưa có thông tin chủ sở hữu.
+async function cshStockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string | null) {
+  const data = await rpcAll(supa, "stock_csh_agg",
+    { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "csh"]);
   const map: CshMap = {};
-  for (const r of [...data, ...ccdc]) {
+  for (const r of data) {
     const k = maKey(r.ma_bravo);
     const m = map[k] || (map[k] = {});
     const c = String(r.csh || "");
     const x = m[c] || (m[c] = { ton_kho: 0, hang_vet_thau: 0 });
     x.ton_kho += num(r.ton_kho);
     x.hang_vet_thau += num(r.hang_vet_thau);
-    if (r.kho_ccdc !== undefined) {
-      x.kho_ccdc = num(x.kho_ccdc) + num(r.kho_ccdc);
-      x.kg_ccdc = num(x.kg_ccdc) + num(r.kg_ccdc);
-    }
   }
   return map;
 }
 
 // Các lô của 1 mã theo CSH; mã không có lô nào -> thuộc "" (Không có thông tin).
-type CshLot = { ton_kho: number; hang_vet_thau: number; kho_ccdc?: number; kg_ccdc?: number };
-type CshMap = Record<string, Record<string, CshLot>>;
-function cshBucketsOf(cshMap: CshMap | null, ma: string): Record<string, CshLot> {
+type CshMap = Record<string, Record<string, { ton_kho: number; hang_vet_thau: number }>>;
+function cshBucketsOf(cshMap: CshMap | null, ma: string) {
   const m = (cshMap && cshMap[maKey(ma)]) || {};
   return Object.keys(m).length ? m : { "": { ton_kho: 0, hang_vet_thau: 0 } };
 }
-// Tổng tồn theo CSH: DA của CSH + ký gửi (ký gửi không có CSH -> giữ nguyên)
-// + kho CCDC và KG CCDC của CSH (chỉ có ở đợt CCDC/Thiết bị).
+// Tổng tồn theo CSH: DA của CSH + ký gửi (ký gửi không có CSH -> giữ nguyên).
 function cshTongTonOf(stockMap: any, cshMap: CshMap | null, ma: string, c: string) {
   const s = stockMap[maKey(ma)] || {};
   const x = cshBucketsOf(cshMap, ma)[c] || { ton_kho: 0, hang_vet_thau: 0 };
-  return x.ton_kho + num(s.hang_ktv_bv) + num(x.kho_ccdc) + num(x.kg_ccdc);
+  return x.ton_kho + num(s.hang_ktv_bv);
 }
 
 // Áp CSH của đợt (order_sessions.csh_dklh = tên CSH) lên các mã thuộc nhóm bật CSH: thay
@@ -822,39 +817,35 @@ function applySessionCsh(products: any[], stockMap: any, cshMap: CshMap, mien: s
   for (const p of products) {
     if (!usesCsh(mien, p.nhom_san_pham)) continue;
     const k = maKey(p.ma_bravo);
-    const x: CshLot = (cshMap[k] || {})[c] || { ton_kho: 0, hang_vet_thau: 0 };
+    const x = (cshMap[k] || {})[c] || { ton_kho: 0, hang_vet_thau: 0 };
     out[k] = { ...(stockMap[k] || {}), ton_kho: x.ton_kho, hang_vet_thau: x.hang_vet_thau,
-      kho_ccdc: num(x.kho_ccdc), kg_ccdc: num(x.kg_ccdc),
       tong_ton: cshTongTonOf(stockMap, cshMap, p.ma_bravo, c) };
   }
   return out;
 }
 
-// Đợt có cần chọn CSH không: miền bật CSH và phạm vi nhóm (trống = mọi nhóm của BU) có nhóm bật CSH.
-async function sessionNeedsCsh(supa: SupabaseClient, mien: string, grp: string, bu: string) {
-  if (!CSH_MIENS.has(mien)) return false;
+// Đợt có cần chọn CSH không: đợt Tiêu hao, miền bật CSH và phạm vi nhóm (trống = mọi nhóm của BU) có nhóm bật CSH.
+async function sessionNeedsCsh(supa: SupabaseClient, mien: string, grp: string, bu: string, loaiHang: LoaiHang) {
+  if (!loaiUsesCsh(loaiHang) || !CSH_MIENS.has(mien)) return false;
   const groups = grp ? [...parseScope(grp)] : (await listOrderGroups(supa, bu)).map(normGroup);
   return groups.some((g) => CSH_GROUPS.has(g));
 }
 
-// CSH chọn được khi tạo đợt, tách theo loại hàng rồi nhóm sản phẩm bật CSH:
-// { loại hàng: { nhóm (normGroup): [CSH có lô ở mã thuộc loại + nhóm đó] } }.
-// Đợt chỉ được chọn CSH của loại hàng và các nhóm trong đợt.
+// CSH chọn được khi tạo đợt Tiêu hao, tách theo nhóm sản phẩm bật CSH: { nhóm (normGroup): [CSH có
+// lô ở mã Tiêu hao thuộc nhóm đó] }. Đợt chỉ được chọn CSH của các nhóm trong đợt.
 // (không có lựa chọn "Không có thông tin" — lô thiếu CSH phải được kho điền).
-async function cshOwnersByLoai(supa: SupabaseClient, mien: string): Promise<Record<LoaiHang, Record<string, string[]>>> {
-  const out: Record<LoaiHang, Record<string, string[]>> = { TIEU_HAO: {}, CCDC_TB: {} };
-  if (!CSH_MIENS.has(mien)) return out;
+async function cshOwnersByGroup(supa: SupabaseClient, mien: string): Promise<Record<string, string[]>> {
+  if (!CSH_MIENS.has(mien)) return {};
   const [prods, cshMap] = await Promise.all([fetchProducts(supa), cshStockMapFor(supa, mien)]);
-  for (const loai of Object.keys(out) as LoaiHang[]) {
-    const sets: Record<string, Set<string>> = {};
-    for (const p of prods) {
-      if (p.loai_hang !== loai || !usesCsh(mien, p.nhom_san_pham)) continue;
-      const g = normGroup(p.nhom_san_pham);
-      const owners = sets[g] || (sets[g] = new Set<string>());
-      Object.keys(cshBucketsOf(cshMap, p.ma_bravo)).forEach((c) => { if (c) owners.add(c); });
-    }
-    for (const g of Object.keys(sets)) out[loai][g] = [...sets[g]].sort((a, b) => a.localeCompare(b, "vi"));
+  const sets: Record<string, Set<string>> = {};
+  for (const p of prods) {
+    if (!loaiUsesCsh(p.loai_hang) || !usesCsh(mien, p.nhom_san_pham)) continue;
+    const g = normGroup(p.nhom_san_pham);
+    const owners = sets[g] || (sets[g] = new Set<string>());
+    Object.keys(cshBucketsOf(cshMap, p.ma_bravo)).forEach((c) => { if (c) owners.add(c); });
   }
+  const out: Record<string, string[]> = {};
+  for (const g of Object.keys(sets)) out[g] = [...sets[g]].sort((a, b) => a.localeCompare(b, "vi"));
   return out;
 }
 
@@ -1107,13 +1098,11 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
   // CSH chọn được khi tạo đợt + các nhóm/miền đang bật (để modal biết khi nào bắt chọn).
   async listCshOptions(supa, _u, [mien]) {
-    const byLoai = await cshOwnersByLoai(supa, mien || "MN");
-    const ownersByGroup = byLoai[LOAI_HANG_DEFAULT];
+    const ownersByGroup = await cshOwnersByGroup(supa, mien || "MN");
     return {
       miens: [...CSH_MIENS], groups: [...CSH_GROUPS],
-      owners_by_loai: byLoai,
-      // Hai khoá dưới: giữ cho trình duyệt còn cache bản frontend cũ (chỉ tạo được đợt Tiêu hao).
       owners_by_group: ownersByGroup,
+      // Danh sách gộp: giữ cho trình duyệt còn cache bản frontend cũ.
       owners: [...new Set(Object.values(ownersByGroup).flat())].sort((a, b) => a.localeCompare(b, "vi")),
     };
   },
@@ -1550,13 +1539,13 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     let otherStock: any = null, otherInd: any = null;
 
     if (effMien === "MB" || effMien === "MN") {
-      const needCsh = CSH_MIENS.has(effMien) && products.some((p: any) => usesCsh(effMien, p.nhom_san_pham));
+      const needCsh = loaiUsesCsh(loaiHang) && CSH_MIENS.has(effMien) && products.some((p: any) => usesCsh(effMien, p.nhom_san_pham));
       const [sm, ind, sa, its, cm, os, oi] = await Promise.all([
         stockMapFor(supa, effMien, ngayMo, loaiHang),
         loadCachedIndicators(supa, effMien),
         resolveStockCycledate(supa, effMien, ngayMo),
         session ? docDongDot(supa, session.session_id) : Promise.resolve([]),
-        needCsh ? cshStockMapFor(supa, effMien, ngayMo, loaiHang) : Promise.resolve(null),
+        needCsh ? cshStockMapFor(supa, effMien, ngayMo) : Promise.resolve(null),
         otherMien ? stockMapFor(supa, otherMien, ngayMo, loaiHang) : Promise.resolve(null),
         otherMien ? loadCachedIndicators(supa, otherMien) : Promise.resolve(null),
       ]);
@@ -1641,7 +1630,6 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         for (const [c, x] of Object.entries(cshBuckets(p))) {
           csh[c] = {
             ton_kho: x.ton_kho, hang_vet_thau: x.hang_vet_thau, tong_ton: cshTongTon(p, c),
-            kho_ccdc: num(x.kho_ccdc), kg_ccdc: num(x.kg_ccdc),
             goi_y_dat: Math.max(0, Math.round((spGoiYByCsh[c][normKey(p.san_pham)] || 0) * ty_le_sd_pct / 100)),
           };
         }
@@ -1748,8 +1736,9 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     let sessionBu = toBuCode(dict, bu || u.bu);
     if (sessionBu === "all") sessionBu = "";
     const grp = normalizeGroups(nhomSanPham);
-    const needCsh = (await sessionNeedsCsh(supa, "MN", grp, sessionBu)) || (await sessionNeedsCsh(supa, "MB", grp, sessionBu));
-    const names = await buildSessionNames(supa, ["MN", "MB"], sessionBu, grp, needCsh ? String(cshDklh || "").trim() : "", parseLoaiHang(loaiHang));
+    const loai = parseLoaiHang(loaiHang);
+    const needCsh = (await sessionNeedsCsh(supa, "MN", grp, sessionBu, loai)) || (await sessionNeedsCsh(supa, "MB", grp, sessionBu, loai));
+    const names = await buildSessionNames(supa, ["MN", "MB"], sessionBu, grp, needCsh ? String(cshDklh || "").trim() : "", loai);
     // Tạo MN trước: MN có thể bị từ chối vì thiếu CSH -> không để lại đợt MB lẻ.
     const mn = await createSessionRow(supa, u, "MN", nhomSanPham, bu, cshDklh, loaiHang, names.MN);
     const mb = await createSessionRow(supa, u, "MB", nhomSanPham, bu, cshDklh, loaiHang, names.MB);
@@ -2404,10 +2393,10 @@ async function buildExportData(supa: SupabaseClient, sessionId: string, visible:
   const pMap: Record<string, any> = {}; prods.forEach((p) => pMap[maKey(p.ma_bravo)] = p);
 
   // Đợt gắn CSH: tồn / vét thầu / tổng tồn / gợi ý theo lô của CSH đó (giống màn hình).
-  const sessCsh = String(session.csh_dklh || "");
+  const sessCsh = loaiUsesCsh(session.loai_hang) ? String(session.csh_dklh || "") : "";
   let stockMap = stockMap0;
   if (sessCsh && CSH_MIENS.has(mienExp)) {
-    const cm = await cshStockMapFor(supa, mienExp, ngayMoExp, session.loai_hang);
+    const cm = await cshStockMapFor(supa, mienExp, ngayMoExp);
     stockMap = applySessionCsh(prods, stockMap0, cm, mienExp, sessCsh);
   }
 
