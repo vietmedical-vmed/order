@@ -1,5 +1,5 @@
 // ============ MÀN ĐẶT HÀNG (Chi tiết) ============
-import { $, $$, esc, fmt, dash0, fmtVND, debounce, viCmp, splitGroups, loaiHangLabel, LOAI_HANG_DEFAULT } from '../utils.js';
+import { $, $$, esc, fmt, dash0, fmtVND, debounce, viCmp, splitGroups, loaiHangLabel, LOAI_HANG_DEFAULT, isCcdcSession } from '../utils.js';
 import { DRAFT_KEY } from '../config.js';
 import { rpc } from '../api.js';
 import { state, canCreateSession, canApprove, userMiens } from '../state.js';
@@ -50,7 +50,7 @@ const noteCell = (r, field, ctx) => {
   return `<td class="note-cell text-[11.5px] text-slate-500 italic">${esc(val || '—')}</td>`;
 };
 
-// MoI = Tổng tồn (DA + ký gửi) / TB tháng TH, làm tròn XUỐNG. Không có mức dùng (TB tháng TH = 0)
+// MoI = Tổng tồn (DA + ký gửi; đợt CCDC/Thiết bị cộng kho CCDC + KG CCDC) / TB tháng TH, làm tròn XUỐNG. Không có mức dùng (TB tháng TH = 0)
 // thì không tính được -> null (hiển thị '—'), tránh chia cho 0.
 const moiOf = (x) => {
   const th = Number(x.tb_th || 0);
@@ -195,9 +195,18 @@ const SESSION_COLUMNS = [
   },
 ];
 
+// Đợt CCDC/Thiết bị: chèn cột Kho CCDC + KG CCDC sau Ký gửi, sửa tooltip của các cột dùng Tổng tồn.
+const CCDC_STOCK_TEXT = 'Kho DA + Ký gửi + Kho CCDC + KG CCDC';
+const CCDC_COLUMNS = BASE_COLUMNS.flatMap(c => {
+  if (c.key === 'hang_ktv_bv') return [c, numCol('kho_ccdc', 'Kho CCDC', 80), numCol('kg_ccdc', 'KG CCDC', 80)];
+  if (c.key === 'tong_ton' || c.key === 'moi') return [{ ...c, title: c.title.replace('Kho DA + Ký gửi', CCDC_STOCK_TEXT) }];
+  return [c];
+});
+const baseColumns = () => (isCcdcSession(state.currentSession) ? CCDC_COLUMNS : BASE_COLUMNS);
+
 function columns() {
   if (!state.currentSession) return BASE_COLUMNS;
-  return regionMode() ? regionColumns() : BASE_COLUMNS.concat(SESSION_COLUMNS);
+  return regionMode() ? regionColumns() : baseColumns().concat(SESSION_COLUMNS);
 }
 
 // ============ MÀN PM DUYỆT: TÁCH CỘT MIỀN BẮC / MIỀN NAM ============
@@ -207,7 +216,7 @@ function columns() {
 // Nhóm "Thông tin thêm" (FY — số của miền đợt —, DM, PO,
 // Gợi ý 2 miền) mặc định ẩn, gom thành 1 nút trên header ngay trước SL yêu cầu; bấm để hiện / ẩn
 // (nhớ trong localStorage).
-const SPLIT_KEYS = new Set(['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'ty_le_sd_pct', 'tb_th', 'tb_kh_3_thang', 'moi']);
+const SPLIT_KEYS = new Set(['ton_kho', 'hang_ktv_bv', 'kho_ccdc', 'kg_ccdc', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'ty_le_sd_pct', 'tb_th', 'tb_kh_3_thang', 'moi']);
 // Thứ tự trong nhóm ẩn; Gợi ý (tách 2 miền) đứng cuối, sát SL yêu cầu để dễ so.
 const HIDE_ORDER = ['sl_th_fy24', 'sl_th_fy25', 'sl_th_fy26_ytd', 'de_nghi_mua_hang', 'po'];
 const HIDE_KEYS = new Set([...HIDE_ORDER, 'goi_y_dat']);
@@ -243,7 +252,7 @@ function splitByMien(c, labelHtml) {
 }
 
 function regionColumns() {
-  const all = BASE_COLUMNS.concat(SESSION_COLUMNS);
+  const all = baseColumns().concat(SESSION_COLUMNS);
   const byKey = k => all.find(c => c.key === k);
   const hidden = [
     // DM / PO: ô thường chỉ có "—" nên auto layout ép rất hẹp -> giữ tối thiểu 90px cho dễ đọc.
@@ -996,7 +1005,7 @@ function rowContext() {
 function groupCardHtml(grp, plMap, gIdx) {
   const allItems = Array.from(plMap.values()).flat();
   const totalSku = allItems.length;
-  const totalStock = allItems.reduce((s, r) => s + Number(r.ton_kho || 0) + Number(r.hang_ktv_bv || 0), 0);
+  const totalStock = allItems.reduce((s, r) => s + Number(r.tong_ton || 0), 0);
   const totalOrdered = allItems.reduce((s, r) => s + qtyEffective(r, 'sl_dat'), 0);
   const totalApproved = allItems.reduce((s, r) => s + qtyEffective(r, 'sl_duyet'), 0);
   const totalFinal = allItems.reduce((s, r) => s + qtyEffective(r, 'sl_dat_hang'), 0);
@@ -1144,6 +1153,8 @@ function plBlockHtml(pl, items, grp, opts = {}) {
   const agg = items.reduce((a, r) => {
     a.ton_kho += Number(r.ton_kho || 0);
     a.hang_ktv_bv += Number(r.hang_ktv_bv || 0);
+    a.kho_ccdc += Number(r.kho_ccdc || 0);
+    a.kg_ccdc += Number(r.kg_ccdc || 0);
     a.hang_vet_thau += Number(r.hang_vet_thau || 0);
     a.hang_di_duong += Number(r.hang_di_duong || 0);
     a.tong_ton += Number(r.tong_ton || 0);
@@ -1159,15 +1170,15 @@ function plBlockHtml(pl, items, grp, opts = {}) {
     a.sl_duyet += qtyEffective(r, 'sl_duyet');
     a.sl_dat_hang += qtyEffective(r, 'sl_dat_hang');
     return a;
-  }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, sl_th_fy24: 0, sl_th_fy25: 0, sl_th_fy26_ytd: 0, tb_th: 0, tb_kh_3_thang: 0, goi_y_dat: 0, sl_dat: 0, sl_duyet: 0, sl_dat_hang: 0 });
+  }, { ton_kho: 0, hang_ktv_bv: 0, kho_ccdc: 0, kg_ccdc: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, sl_th_fy24: 0, sl_th_fy25: 0, sl_th_fy26_ytd: 0, tb_th: 0, tb_kh_3_thang: 0, goi_y_dat: 0, sl_dat: 0, sl_duyet: 0, sl_dat_hang: 0 });
 
   if (regionMode()) {
     agg.other = items.reduce((o, r) => {
       const x = r.other || {};
-      for (const k of ['ton_kho', 'hang_ktv_bv', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'tb_th', 'goi_y_dat']) o[k] += Number(x[k] || 0);
+      for (const k of ['ton_kho', 'hang_ktv_bv', 'kho_ccdc', 'kg_ccdc', 'hang_vet_thau', 'hang_di_duong', 'tong_ton', 'tb_th', 'goi_y_dat']) o[k] += Number(x[k] || 0);
       o.tb_kh_3_thang = Math.max(o.tb_kh_3_thang, Number(x.tb_kh_3_thang || 0));   // mức sản phẩm, không cộng
       return o;
-    }, { ton_kho: 0, hang_ktv_bv: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, tb_th: 0, tb_kh_3_thang: 0, goi_y_dat: 0 });
+    }, { ton_kho: 0, hang_ktv_bv: 0, kho_ccdc: 0, kg_ccdc: 0, hang_vet_thau: 0, hang_di_duong: 0, tong_ton: 0, tb_th: 0, tb_kh_3_thang: 0, goi_y_dat: 0 });
   }
 
   const parentRow = `<tr class="pl-parent ${secCls}" data-pl-toggle="${plId}">${cols.map(c => c.agg(agg, ctx)).join('')}</tr>`;
@@ -1357,7 +1368,7 @@ function updateOrderStats() {
   // Thống kê theo phần đang HIỂN THỊ (đã áp bộ lọc, gồm "chỉ mã có số lượng").
   const rows = filteredOrderRows();
   const eff = (r, field) => qtyEffective(r, field);
-  const stockOf = r => Number(r.ton_kho || 0) + Number(r.hang_ktv_bv || 0);
+  const stockOf = r => Number(r.tong_ton || 0);
 
   // Tổng sản phẩm = số phân loại (sản phẩm) khác nhau; SKU cùng sản phẩm gộp 1.
   const totalProducts = new Set(rows.map(r => (r.nhom_hang || '') + '|' + (r.phan_loai || ''))).size;
@@ -1371,7 +1382,7 @@ function updateOrderStats() {
 
   $('#orderStats').innerHTML = [
     statCard({ label: 'Tổng SKU', value: fmtInt(totalSku), sub: 'trong danh mục', accent: 'slate' }),
-    statCard({ label: 'Tổng tồn', value: fmtInt(totalStock), sub: 'DA + Ký gửi', accent: 'primary' }),
+    statCard({ label: 'Tổng tồn', value: fmtInt(totalStock), sub: isCcdcSession(state.currentSession) ? 'DA + Ký gửi + CCDC + KG CCDC' : 'DA + Ký gửi', accent: 'primary' }),
     statCard({ label: 'Tổng SL yêu cầu', value: fmtInt(totalReqQty), sub: 'SL yêu cầu', accent: 'primary' }),
     statCard({ label: 'Tổng giá trị yêu cầu', value: fmtVND(totalReqValue), sub: 'SL yêu cầu × đơn giá', accent: 'warning' }),
     statCard({ label: 'Tổng giá trị đặt hàng', value: fmtVND(totalOrderValue), sub: 'SL đặt hàng × đơn giá', accent: 'warning' }),

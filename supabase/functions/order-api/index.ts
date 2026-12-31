@@ -724,11 +724,14 @@ async function resolveStockCycledate(
 // Hàng đi đường + Hàng ký gửi: bảng logistics_input (nhập tay từ Excel, tạm thời).
 // ngayMo = ngày mở đợt: chốt tồn kho theo cycledate mới nhất có ngày <= ngày mở đợt (so theo DATE,
 // nên snapshot chốt cùng ngày mở đợt vẫn được tính) để không lấy nhầm log mở sau.
-async function stockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string | null) {
+// loaiHang = loại hàng của đợt: đợt CCDC/Thiết bị cộng thêm kho CCDC + KG CCDC vào tổng tồn.
+async function stockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string | null, loaiHang?: string | null) {
   // Aggregate DA/GU + logistics ngay trong DB (stock_agg). Cycledate hiệu lực chốt
   // trong hàm SQL. Đọc phân trang để không bị PostgREST cắt 1000 dòng (xem rpcAll).
-  const data = await rpcAll(supa, "stock_agg",
-    { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "mien"]);
+  const [data, ccdc] = await Promise.all([
+    rpcAll(supa, "stock_agg", { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "mien"]),
+    ccdcStockRows(supa, mien, ngayMo, loaiHang),
+  ]);
 
   const buildOne = (rows: any[]) => {
     const map: Record<string, any> = {};
@@ -748,7 +751,22 @@ async function stockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string |
     for (const r of (data || [])) (r.mien === "MN" ? mn : mb).push(r);
     return mergeStock(buildOne(mb), buildOne(mn));   // ghép 2 miền + tính lại tong_ton
   }
-  return buildOne(data || []);
+  const map = buildOne(data || []);
+  for (const r of ccdc) {
+    const k = maKey(r.ma_bravo);
+    const s = map[k] || (map[k] = { ton_kho: 0, hang_vet_thau: 0, hang_ktv_bv: 0, hang_di_duong: 0, tong_ton: 0 });
+    s.kho_ccdc = num(s.kho_ccdc) + num(r.kho_ccdc);
+    s.kg_ccdc = num(s.kg_ccdc) + num(r.kg_ccdc);
+    s.tong_ton += num(r.kho_ccdc) + num(r.kg_ccdc);
+  }
+  return map;
+}
+
+// Tồn kho CCDC + KG CCDC theo mã × CSH (sql/32). Chỉ đợt CCDC/Thiết bị dùng; loại khác -> [].
+async function ccdcStockRows(supa: SupabaseClient, mien: string, ngayMo?: string | null, loaiHang?: string | null): Promise<any[]> {
+  if (loaiHang !== "CCDC_TB") return [];
+  return await rpcAll(supa, "stock_ccdc_agg",
+    { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "csh"]);
 }
 
 // Filter "Chủ sở hữu ĐKLH" (stock.csh_dklh): bật cho Miền Nam, các nhóm sản phẩm dưới đây.
@@ -758,33 +776,41 @@ const CSH_GROUPS = new Set(["khớp uoc", "nsk arthrex"]);
 const usesCsh = (mien: string, nhom: string) => CSH_MIENS.has(mien) && CSH_GROUPS.has(normGroup(nhom));
 
 // Tồn kho (DA) / vét thầu (GU) theo chủ sở hữu: { maKey: { csh: { ton_kho, hang_vet_thau } } }.
-// csh = "" là lô chưa có thông tin chủ sở hữu.
-async function cshStockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string | null) {
-  const data = await rpcAll(supa, "stock_csh_agg",
-    { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "csh"]);
-  const map: Record<string, Record<string, { ton_kho: number; hang_vet_thau: number }>> = {};
-  for (const r of data) {
+// csh = "" là lô chưa có thông tin chủ sở hữu. Đợt CCDC/Thiết bị có thêm kho_ccdc, kg_ccdc.
+async function cshStockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string | null, loaiHang?: string | null) {
+  const [data, ccdc] = await Promise.all([
+    rpcAll(supa, "stock_csh_agg", { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "csh"]),
+    ccdcStockRows(supa, mien, ngayMo, loaiHang),
+  ]);
+  const map: CshMap = {};
+  for (const r of [...data, ...ccdc]) {
     const k = maKey(r.ma_bravo);
     const m = map[k] || (map[k] = {});
     const c = String(r.csh || "");
     const x = m[c] || (m[c] = { ton_kho: 0, hang_vet_thau: 0 });
     x.ton_kho += num(r.ton_kho);
     x.hang_vet_thau += num(r.hang_vet_thau);
+    if (r.kho_ccdc !== undefined) {
+      x.kho_ccdc = num(x.kho_ccdc) + num(r.kho_ccdc);
+      x.kg_ccdc = num(x.kg_ccdc) + num(r.kg_ccdc);
+    }
   }
   return map;
 }
 
 // Các lô của 1 mã theo CSH; mã không có lô nào -> thuộc "" (Không có thông tin).
-type CshMap = Record<string, Record<string, { ton_kho: number; hang_vet_thau: number }>>;
-function cshBucketsOf(cshMap: CshMap | null, ma: string) {
+type CshLot = { ton_kho: number; hang_vet_thau: number; kho_ccdc?: number; kg_ccdc?: number };
+type CshMap = Record<string, Record<string, CshLot>>;
+function cshBucketsOf(cshMap: CshMap | null, ma: string): Record<string, CshLot> {
   const m = (cshMap && cshMap[maKey(ma)]) || {};
   return Object.keys(m).length ? m : { "": { ton_kho: 0, hang_vet_thau: 0 } };
 }
-// Tổng tồn theo CSH: DA của CSH + ký gửi (ký gửi không có CSH -> giữ nguyên).
+// Tổng tồn theo CSH: DA của CSH + ký gửi (ký gửi không có CSH -> giữ nguyên)
+// + kho CCDC và KG CCDC của CSH (chỉ có ở đợt CCDC/Thiết bị).
 function cshTongTonOf(stockMap: any, cshMap: CshMap | null, ma: string, c: string) {
   const s = stockMap[maKey(ma)] || {};
   const x = cshBucketsOf(cshMap, ma)[c] || { ton_kho: 0, hang_vet_thau: 0 };
-  return x.ton_kho + num(s.hang_ktv_bv);
+  return x.ton_kho + num(s.hang_ktv_bv) + num(x.kho_ccdc) + num(x.kg_ccdc);
 }
 
 // Áp CSH của đợt (order_sessions.csh_dklh = tên CSH) lên các mã thuộc nhóm bật CSH: thay
@@ -796,8 +822,9 @@ function applySessionCsh(products: any[], stockMap: any, cshMap: CshMap, mien: s
   for (const p of products) {
     if (!usesCsh(mien, p.nhom_san_pham)) continue;
     const k = maKey(p.ma_bravo);
-    const x = (cshMap[k] || {})[c] || { ton_kho: 0, hang_vet_thau: 0 };
+    const x: CshLot = (cshMap[k] || {})[c] || { ton_kho: 0, hang_vet_thau: 0 };
     out[k] = { ...(stockMap[k] || {}), ton_kho: x.ton_kho, hang_vet_thau: x.hang_vet_thau,
+      kho_ccdc: num(x.kho_ccdc), kg_ccdc: num(x.kg_ccdc),
       tong_ton: cshTongTonOf(stockMap, cshMap, p.ma_bravo, c) };
   }
   return out;
@@ -1508,6 +1535,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
 
     const effMien: string = session ? session.mien : (mien || "");
     const ngayMo: string | null = session ? session.ngay_mo : null;
+    const loaiHang: string | null = session ? session.loai_hang : null;
 
     // Phase 2: stock + cached indicators + items — parallel
     const itemMap: Record<string, any> = {};
@@ -1522,12 +1550,12 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (effMien === "MB" || effMien === "MN") {
       const needCsh = CSH_MIENS.has(effMien) && products.some((p: any) => usesCsh(effMien, p.nhom_san_pham));
       const [sm, ind, sa, its, cm, os, oi] = await Promise.all([
-        stockMapFor(supa, effMien, ngayMo),
+        stockMapFor(supa, effMien, ngayMo, loaiHang),
         loadCachedIndicators(supa, effMien),
         resolveStockCycledate(supa, effMien, ngayMo),
         session ? docDongDot(supa, session.session_id) : Promise.resolve([]),
-        needCsh ? cshStockMapFor(supa, effMien, ngayMo) : Promise.resolve(null),
-        otherMien ? stockMapFor(supa, otherMien, ngayMo) : Promise.resolve(null),
+        needCsh ? cshStockMapFor(supa, effMien, ngayMo, loaiHang) : Promise.resolve(null),
+        otherMien ? stockMapFor(supa, otherMien, ngayMo, loaiHang) : Promise.resolve(null),
         otherMien ? loadCachedIndicators(supa, otherMien) : Promise.resolve(null),
       ]);
       stockMap = sm; indicatorMap = ind; stockAsof = sa; cshMap = cm;
@@ -1611,6 +1639,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         for (const [c, x] of Object.entries(cshBuckets(p))) {
           csh[c] = {
             ton_kho: x.ton_kho, hang_vet_thau: x.hang_vet_thau, tong_ton: cshTongTon(p, c),
+            kho_ccdc: num(x.kho_ccdc), kg_ccdc: num(x.kg_ccdc),
             goi_y_dat: Math.max(0, Math.round((spGoiYByCsh[c][normKey(p.san_pham)] || 0) * ty_le_sd_pct / 100)),
           };
         }
@@ -1621,6 +1650,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         const oi = otherInd[maKey(p.ma_bravo)] || {};
         other = {
           ton_kho: num(os.ton_kho), hang_ktv_bv: num(os.hang_ktv_bv),
+          kho_ccdc: num(os.kho_ccdc), kg_ccdc: num(os.kg_ccdc),
           hang_vet_thau: num(os.hang_vet_thau), hang_di_duong: num(os.hang_di_duong), tong_ton: num(os.tong_ton),
           ty_le_sd_pct: num(oi.ty_le_sd_pct), tb_th: num(oi.tb_th),
           tb_kh_3_thang: Math.round(num(oi.tb_kh_3_thang)),
@@ -1638,6 +1668,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
         leadtime_thang,
         tb_kh_3_thang, so_thang_dat,
         ton_kho: num(s.ton_kho), hang_ktv_bv: num(s.hang_ktv_bv),
+        kho_ccdc: num(s.kho_ccdc), kg_ccdc: num(s.kg_ccdc),
         hang_vet_thau: num(s.hang_vet_thau), hang_di_duong: num(s.hang_di_duong),
         tong_ton,
         sl_th_fy24: num(ind.sl_th_fy24), sl_th_fy25: num(ind.sl_th_fy25), sl_th_fy26_ytd: num(ind.sl_th_fy26_ytd),
@@ -2365,7 +2396,7 @@ async function buildExportData(supa: SupabaseClient, sessionId: string, visible:
   const [items, prods, stockMap0, indicatorMap] = await Promise.all([
     docDongDot(supa, sessionId),
     fetchProducts(supa),
-    stockMapFor(supa, mienExp, ngayMoExp),
+    stockMapFor(supa, mienExp, ngayMoExp, session.loai_hang),
     loadCachedIndicators(supa, mienExp),
   ]);
   const pMap: Record<string, any> = {}; prods.forEach((p) => pMap[maKey(p.ma_bravo)] = p);
@@ -2374,7 +2405,7 @@ async function buildExportData(supa: SupabaseClient, sessionId: string, visible:
   const sessCsh = String(session.csh_dklh || "");
   let stockMap = stockMap0;
   if (sessCsh && CSH_MIENS.has(mienExp)) {
-    const cm = await cshStockMapFor(supa, mienExp, ngayMoExp);
+    const cm = await cshStockMapFor(supa, mienExp, ngayMoExp, session.loai_hang);
     stockMap = applySessionCsh(prods, stockMap0, cm, mienExp, sessCsh);
   }
 
@@ -2420,6 +2451,7 @@ async function buildExportData(supa: SupabaseClient, sessionId: string, visible:
       chu_so_huu: sessCsh && usesCsh(mienExp, p.nhom_san_pham) ? sessCsh : "",
       ton_kho: num(s.ton_kho), hang_ktv_bv: num(s.hang_ktv_bv), hang_vet_thau: num(s.hang_vet_thau),
       hang_di_duong: num(s.hang_di_duong), tong_ton: num(s.tong_ton),
+      kho_ccdc: num(s.kho_ccdc), kg_ccdc: num(s.kg_ccdc),
       sl_th_fy24: num(ind.sl_th_fy24), sl_th_fy25: num(ind.sl_th_fy25), sl_th_fy26_ytd: num(ind.sl_th_fy26_ytd),
       ty_le_sd_pct, tb_th: num(ind.tb_th),
       tb_kh_3_thang: Math.round(num(ind.tb_kh_3_thang)),
@@ -2499,12 +2531,13 @@ async function openExportLink(f: string): Promise<Response> {
 async function generateExportLink(supa: SupabaseClient, session: any, event: string): Promise<string> {
   const { rows } = await buildExportData(supa, session.session_id);
   if (!rows.length) return "";
+  const ccdc = session.loai_hang === "CCDC_TB";   // thêm 2 cột kho CCDC
   const header = ["Mã Bravo", "Mã NCC", "Tên hàng", "Nhóm hàng", "Phân loại", "Chủ sở hữu ĐKLH",
-    "Kho DA", "Tổng tồn", "SL yêu cầu", "SL PM duyệt", "SL đặt hàng", "DM", "PO",
+    "Kho DA", ...(ccdc ? ["Kho CCDC", "KG CCDC"] : []), "Tổng tồn", "SL yêu cầu", "SL PM duyệt", "SL đặt hàng", "DM", "PO",
     "Ghi chú yêu cầu", "Ghi chú PM duyệt", "Ghi chú đặt hàng"];
   const aoa = [header, ...rows.map((r: any) => [
     r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu,
-    r.ton_kho, r.tong_ton, r.sl_yeu_cau, r.sl_pm_duyet, r.sl_dat_hang,
+    r.ton_kho, ...(ccdc ? [r.kho_ccdc, r.kg_ccdc] : []), r.tong_ton, r.sl_yeu_cau, r.sl_pm_duyet, r.sl_dat_hang,
     r.de_nghi_mua_hang, r.po,
     r.ghi_chu_dat, r.ghi_chu_duyet, r.ghi_chu_dat_hang,
   ])];

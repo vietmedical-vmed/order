@@ -84,6 +84,7 @@ order/
 │   ├── 27_session_po.sql           # order_session_po — nhiều PO / đợt (+ ROLLBACK)
 │   ├── 28_bo_vat_tu_dong_san_pham.sql  # dm_bo_vat_tu.dong_san_pham + seed gợi ý (+ ROLLBACK)
 │   ├── 31_session_loai_hang.sql    # order_sessions.loai_hang: Tiêu hao | CCDC/Thiết bị (+ ROLLBACK)
+│   ├── 32_stock_ccdc_agg.sql       # RPC tồn kho CCDC + KG CCDC cho đợt CCDC/Thiết bị (+ ROLLBACK)
 │   └── schema.sql                  # Schema tham chiếu (bản cũ)
 │
 ├── scripts/                        # Tiện ích migrate & vận hành (Python)

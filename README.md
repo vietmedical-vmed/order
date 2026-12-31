@@ -46,7 +46,7 @@ Supabase Postgres
 ## Triển khai lần đầu
 
 ### 1. Database
-Supabase → SQL Editor → chạy lần lượt các file `sql/` theo số thứ tự (`01` → `31`).
+Supabase → SQL Editor → chạy lần lượt các file `sql/` theo số thứ tự (`01` → `32`).
 - File dùng `IF NOT EXISTS`, không đè bảng dùng chung đã có.
 - File `*_ROLLBACK.sql` chỉ chạy khi cần quay lại bước tương ứng.
 - Sau các migration chỉ số (22, 25): chạy `select public.refresh_usage_indicators();` hoặc bấm
@@ -124,7 +124,7 @@ Sau khi nạp dữ liệu mới, bấm "Tính lại chỉ số" để cập nh�
 
 ## Ghi chú kỹ thuật
 
-- **Tổng tồn** = `DA + ký gửi` (không tính đi đường, vét thầu). Tồn kho chọn cycledate, logistics chọn
+- **Tổng tồn** = `DA + ký gửi` (không tính đi đường, vét thầu); đợt CCDC/Thiết bị cộng thêm kho `CCDC` + `KG CCDC`. Tồn kho chọn cycledate, logistics chọn
   snapshot mới nhất ≤ ngày mở đợt.
 - **PostgREST timeout 8 giây** (DB dùng chung nhiều app): RPC nặng gọi qua `npm:postgres` +
   `SUPABASE_DB_URL` với `statement_timeout` riêng trong transaction, không nâng timeout của role.

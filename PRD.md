@@ -527,6 +527,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 - Giá trị khác (`TRAINING`, `DỊCH VỤ KHÁC`) không thuộc loại nào, không hiện ở đợt mới.
 - Vẫn cần `dat_hang = true`: mã CCDC / thiết bị chưa bật đặt hàng thì không hiện trong đợt.
 - Đợt tạo trước 2026-12-31 có `loai_hang` NULL: không lọc theo loại hàng.
+- Đợt CCDC/Thiết bị: `Tổng tồn = Kho DA + Ký gửi + Kho CCDC + KG CCDC` (RPC `stock_ccdc_agg`, sql/32); MoI và Gợi ý tính theo tổng này. Màn hình và Excel có thêm 2 cột Kho CCDC, KG CCDC. Đợt gắn CSH thì 2 kho này chỉ tính lô của CSH đó. Đợt Tiêu hao, đợt cũ và Bảng thông tin giữ `DA + ký gửi`.
 
 **B11. Phạm vi**: AM theo miền + BU; PM theo scope; mọi role theo `users.nhom_san_pham` nếu có. Server chặn cả đọc và ghi; frontend hiển thị chỉ đọc khi không có action. PM và Manager chỉ xác nhận, phê duyệt, từ chối được đợt có ít nhất 1 nhóm trong phạm vi của mình, hoặc đợt "tất cả nhóm"; PM chưa có scope thì không duyệt được đợt nào.
 
@@ -730,7 +731,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 | **Nhóm sản phẩm** | Cấp phân loại dùng cho scope PM và đợt |
 | **Sản phẩm** | Cấp phân loại dưới nhóm, dùng để tính gợi ý |
 | **DA / GU / KG** | Kho: DA = tồn thường, GU = vét thầu, KG = ký gửi |
-| **Tổng tồn** | `DA + ký gửi` (không tính đi đường, vét thầu) |
+| **Tổng tồn** | `DA + ký gửi` (không tính đi đường, vét thầu). Đợt CCDC/Thiết bị cộng thêm kho CCDC + KG CCDC (B21) |
 | **TB tháng TH** | Trung bình tháng thực hiện (6 tháng với mã "Hay sử dụng", 12 tháng với mã khác) |
 | **TB tháng KH** | Trung bình kế hoạch trong cửa sổ lệch leadtime (từ `sale_target`) |
 | **%SD** | Tỷ lệ SL của SKU trong sản phẩm (12 tháng) |
@@ -782,7 +783,8 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 |---|---|
 | Kho DA / Kho GU | `stock_agg` (theo CSH: `stock_csh_agg`) |
 | Ký gửi (hàng KTV/BV) / Đi đường | `stock_agg` từ `logistics_input` |
-| Tổng tồn | `stock_agg.tong_ton` |
+| Kho CCDC / KG CCDC (đợt CCDC/Thiết bị) | `stock_ccdc_agg` |
+| Tổng tồn | `stock_agg.tong_ton` (đợt CCDC/Thiết bị: cộng `stock_ccdc_agg`) |
 | TB tháng TH, TB tháng KH, SL TH FY, %SD | `app_order.usage_indicators` |
 
 **Cấu hình gợi ý** (`app_order.app_config.value`): `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `safety_stock_default`, `groups.<nhóm>.{k1, k2, so_thang_dat, leadtime_thang, safety_stock}`.

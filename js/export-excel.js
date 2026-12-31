@@ -1,5 +1,5 @@
 // Xuất Excel — SheetJS nạp lười 1 lần khi cần (không ảnh hưởng tốc độ mở app).
-import { $, num0 } from './utils.js';
+import { $, num0, isCcdcSession } from './utils.js';
 import { rpc } from './api.js';
 import { state } from './state.js';
 import { toast } from './toast.js';
@@ -101,7 +101,11 @@ const SPLIT_EXPORT = [
   ['Đi đường', 'hang_di_duong', 12], ['Tổng tồn', 'tong_ton', 10],
 ];
 const SPLIT_EXPORT_2 = [['% SD', 'ty_le_sd_pct', 8], ['TB tháng TH', 'tb_th', 13], ['TB KH', 'tb_kh_3_thang', 10]];
-function regionExportCols(sessMien) {
+// Đợt CCDC/Thiết bị có thêm 2 cột kho sau Ký gửi.
+const CCDC_EXPORT = [['Kho CCDC', 'kho_ccdc', 11], ['KG CCDC', 'kg_ccdc', 11]];
+function regionExportCols(sess) {
+  const sessMien = sess.mien;
+  const stockCols = isCcdcSession(sess) ? [...SPLIT_EXPORT.slice(0, 2), ...CCDC_EXPORT, ...SPLIT_EXPORT.slice(2)] : SPLIT_EXPORT;
   const other = r => ((state.rowIndex && state.rowIndex.get(r.ma_bravo)) || {}).other || {};
   const pick = (r, m) => (m === sessMien ? r : other(r));
   const fmtV = (k, x) => (k === 'ty_le_sd_pct' ? pctInt(x[k]) : num0(x[k]));
@@ -109,7 +113,7 @@ function regionExportCols(sessMien) {
     h: `${h} - ${MIEN_LABEL[m]}`, wch: wch + 6, v: r => fmtV(k, pick(r, m)),
   })));
   return {
-    stock: split(SPLIT_EXPORT),
+    stock: split(stockCols),
     usage: [
       ...split(SPLIT_EXPORT_2),
       ...['MB', 'MN'].map(m => ({ h: `MoI (tháng) - ${MIEN_LABEL[m]}`, wch: 17, v: r => moi(pick(r, m)) })),
@@ -134,8 +138,9 @@ async function exportSessionToExcel(session) {
       exportSessionByRegion(XLSX, data, sess, rows);
       return;
     }
+    const ccdcCols = isCcdcSession(sess) ? CCDC_EXPORT : [];
     const header = ['Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
-      'Kho DA','Ký gửi','Kho GU','Đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
+      'Kho DA','Ký gửi',...ccdcCols.map(c => c[0]),'Kho GU','Đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
       '% SD','TB tháng TH','TB KH','MoI (tháng)','Gợi ý',
       'SL yêu cầu','SL PM duyệt','SL đặt hàng','DM','PO',
@@ -144,7 +149,7 @@ async function exportSessionToExcel(session) {
     orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }) => {
       aoa.push(withBo([
         r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
-        num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton), stdMonths(r),
+        num0(r.ton_kho), num0(r.hang_ktv_bv), ...ccdcCols.map(c => num0(r[c[1]])), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton), stdMonths(r),
         num0(r.sl_th_fy24), num0(r.sl_th_fy25), num0(r.sl_th_fy26_ytd),
         pctInt(r.ty_le_sd_pct), num0(r.tb_th), num0(r.tb_kh_3_thang), moi(r), num0(r.goi_y_dat),
         num0(r.sl_yeu_cau), num0(r.sl_pm_duyet), num0(r.sl_dat_hang), r.de_nghi_mua_hang || '', r.po || '',
@@ -154,7 +159,7 @@ async function exportSessionToExcel(session) {
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = withBo([
       { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
-      { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
+      { wch: 11 }, { wch: 11 }, ...ccdcCols.map(c => ({ wch: c[2] })), { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
       { wch: 12 }, { wch: 12 }, { wch: 14 },
       { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 9 },
       { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
@@ -175,7 +180,7 @@ async function exportSessionToExcel(session) {
 
 // Bản xuất của màn PM: cùng các cột như bản thường, cột tồn / tiêu thụ tách 2 miền.
 function exportSessionByRegion(XLSX, data, sess, rows) {
-  const { stock, usage, goiY } = regionExportCols(sess.mien);
+  const { stock, usage, goiY } = regionExportCols(sess);
   const cols = [
     { h: 'Mã Bravo', wch: 14, v: r => r.ma_bravo }, { h: 'Mã NCC', wch: 14, v: r => r.code_ncc },
     { h: 'Tên hàng', wch: 34, v: r => r.ten_hang }, { h: 'Nhóm hàng', wch: 18, v: r => r.nhom_hang },
