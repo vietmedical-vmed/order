@@ -668,7 +668,7 @@ Cách đọc:
 
 **k1 / k2 tốt nhất**: thử 121 cặp (k1 và k2 từ 0 đến 1, bước 0,1), giữ nguyên cửa sổ, lấy cặp có WAPE thấp nhất trên các mốc đã đủ thực tế. Đây là cặp khớp nhất với quá khứ, không bảo đảm tốt nhất cho tương lai.
 
-**Điều kiện đổi cấu hình** *(đề xuất, chờ chủ sở hữu sản phẩm chốt)*, đủ cả ba:
+**Điều kiện đổi cấu hình** (chốt ngày 2026-12-31), phải đủ cả ba:
 1. Nhóm có ít nhất 3 mốc đã đủ thực tế.
 2. Cặp hệ số mới giảm WAPE ít nhất 5 điểm % so với cặp đang dùng.
 3. Bias và tỷ lệ hết hàng không chuyển sang mức kém hơn.
