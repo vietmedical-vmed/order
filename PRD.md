@@ -249,7 +249,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
 
 **F6. Danh mục đặt hàng (Admin / Manager / PM)**
 1. Phạm vi lọc: Admin / Manager dùng cây BU > Nhóm SP ở cột trái; PM dùng hàng chip các nhóm mình phụ trách kèm dòng tóm tắt. Mỗi mục hiện số SKU đang đặt / tổng và chấm cam khi có thay đổi chưa lưu.
-2. Thanh lọc: tìm theo mã Bravo / code NCC / tên hàng / sản phẩm (tô sáng chữ khớp); trạng thái Tất cả / Đang đặt / Chưa đặt / Chưa lưu; Mở / Gập tất cả; Đặt hết / Bỏ hết vật tư đang lọc.
+2. Thanh lọc: tìm theo mã Bravo / code NCC / tên hàng / sản phẩm (tô sáng chữ khớp); phân loại (theo loại hàng của đợt: Tiêu hao, CCDC/Thiết bị; hoặc theo từng giá trị `dm_vat_tu.phan_loai`); trạng thái Tất cả / Đang đặt / Chưa đặt / Chưa lưu; Mở / Gập tất cả; Đặt hết / Bỏ hết vật tư đang lọc.
 3. SKU nhóm theo Sản phẩm (dòng cha gập/mở, ABC tiếng Việt). Dòng cha có checkbox đặt cả sản phẩm, thanh tiến độ, số chưa lưu và "Gán mức độ…" cho cả sản phẩm. Chỉ vẽ dòng con của nhóm đang mở; đang tìm kiếm hoặc lọc còn ≤ 80 dòng thì tự mở hết.
 4. Sửa `dat_hang` bằng công tắc, `muc_do_sd` bằng 3 nút Hay / Ít / Hiếm ("Hay sử dụng" / "Ít sử dụng" / "Hiếm khi sử dụng"; bấm lại nút đang chọn để bỏ). PM chỉ thấy và sửa SKU trong scope. Safety stock cấu hình theo nhóm sản phẩm ở tab Cấu hình.
 5. Thanh lưu dính đáy (số thay đổi, Hoàn tác, Lưu). Rời tab khi còn thay đổi chưa lưu phải xác nhận. Lưu (`saveCatalog`): gom patch giống nhau, UPDATE theo lô 200 SKU.

@@ -5,7 +5,7 @@
 //  - Bảng: SKU nhóm theo Sản phẩm; dòng cha có checkbox cả nhóm, tiến độ, gán mức độ SD hàng loạt.
 //    Chỉ vẽ dòng con của nhóm đang mở; tìm kiếm / lọc còn ít dòng thì tự mở hết.
 //  - Thanh lưu dính đáy (giống tab Cấu hình): số thay đổi, Hoàn tác, Lưu.
-import { $, esc, fmt, debounce, viCmp } from '../utils.js';
+import { $, esc, fmt, debounce, viCmp, LOAI_HANG } from '../utils.js';
 import { rpc, rpcOpts } from '../api.js';
 import { state, canEditCatalog } from '../state.js';
 import { toast } from '../toast.js';
@@ -20,6 +20,7 @@ const MUC_DO = [
 const NO_BU = '__none__';
 const NO_GRP = '__nogrp__';
 const NO_SP = '(không có sản phẩm)';
+const NO_PL = '__nopl__';
 // Lọc còn ≤ số dòng này thì tự mở mọi nhóm Sản phẩm.
 const AUTO_OPEN_MAX = 80;
 
@@ -31,6 +32,7 @@ const isPM = () => state.user && state.user.role === 'PM';
 const rowBU = r => r.bu_code || NO_BU;
 const rowGrp = r => r.nhom_san_pham || NO_GRP;
 const rowSP = r => r.san_pham || NO_SP;
+const rowPl = r => r.phan_loai || NO_PL;
 const grpLabel = g => (g === NO_GRP ? '(Chưa có nhóm)' : g);
 
 // ---------- Thanh lọc trên header (tồn tại suốt phiên -> bind 1 lần) ----------
@@ -43,6 +45,13 @@ function bindFilterOnce() {
     state.catOpen.clear();
     renderAll();
   }, 200));
+  $('#catPl').addEventListener('change', e => {
+    if (!$('#catalogHost')) return;
+    state.catFilter.pl = e.target.value;
+    state.catOpen.clear();
+    syncPlSelect();
+    renderAll();
+  });
   $('#catStSeg').addEventListener('click', e => {
     const b = e.target.closest('[data-cat-st]');
     if (!b || !$('#catalogHost')) return;
@@ -61,6 +70,28 @@ function syncStatusSeg() {
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
   });
+}
+
+// Ô lọc Phân loại (cột dm_vat_tu.phan_loai): chọn cả loại hàng của đợt ("loai:CCDC_TB")
+// hoặc đúng 1 giá trị ("pl:CCDC"). Chỉ liệt kê loại / giá trị có trong danh mục đã tải.
+function syncPlSelect() {
+  const sel = $('#catPl');
+  if (!sel) return;
+  const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
+  const loais = Object.keys(LOAI_HANG).filter(k => state.catalog.some(r => r.loai_hang === k));
+  const pls = [...new Set(state.catalog.filter(r => r.phan_loai !== undefined).map(rowPl))]
+    .sort((a, b) => (a === NO_PL ? 1 : b === NO_PL ? -1 : viCmp(a, b)));
+  sel.innerHTML = opt('', 'Tất cả phân loại')
+    + (loais.length ? `<optgroup label="Loại hàng của đợt">${loais.map(k => opt('loai:' + k, LOAI_HANG[k])).join('')}</optgroup>` : '')
+    + (pls.length ? `<optgroup label="Phân loại">${pls.map(p => opt('pl:' + p, p === NO_PL ? '(Để trống)' : p)).join('')}</optgroup>` : '');
+  sel.value = state.catFilter.pl;
+  sel.classList.toggle('ctl-active', !!state.catFilter.pl);
+}
+
+function matchPl(r) {
+  const v = state.catFilter.pl;
+  if (!v) return true;
+  return v.startsWith('loai:') ? r.loai_hang === v.slice(5) : rowPl(r) === v.slice(3);
 }
 
 // ---------- Phần tử trong template (dựng lại mỗi lần vào tab -> bind mỗi lần) ----------
@@ -88,11 +119,12 @@ export async function initCatalogView() {
   state.catalog = [];
   state.catalogIndex = new Map();
   state.catalogDirty = new Map();
-  state.catFilter = { search: '', status: 'all', scope: null };   // scope: null | { kind: 'bu'|'grp', value }
+  state.catFilter = { search: '', status: 'all', pl: '', scope: null };   // scope: null | { kind: 'bu'|'grp', value }
   state.catOpen = new Map();   // sp -> true/false do user tự mở/gập (không có = theo mặc định)
   state.catSaving = false;
   const searchEl = $('#catSearch'); if (searchEl) searchEl.value = '';
   syncStatusSeg();
+  syncPlSelect();
 
   bindFilterOnce();
   bindViewEvents();
@@ -108,6 +140,7 @@ async function loadCatalog() {
     if (!$('#catalogHost')) return;   // đã rời tab trong lúc tải
     state.catalog = Array.isArray(list) ? list : [];
     state.catalogIndex = new Map(state.catalog.map(r => [r.ma_bravo, r]));
+    syncPlSelect();
     renderAll();
   } catch (e) {
     if (!$('#catalogHost')) return;
@@ -150,7 +183,7 @@ function inScope(r) {
 function filteredCatalog() {
   const f = state.catFilter;
   return state.catalog.filter(r => {
-    if (!inScope(r)) return false;
+    if (!inScope(r) || !matchPl(r)) return false;
     if (f.status === 'on' && !catEffective(r).dat_hang) return false;
     if (f.status === 'off' && catEffective(r).dat_hang) return false;
     if (f.status === 'dirty' && !state.catalogDirty.has(r.ma_bravo)) return false;
@@ -311,14 +344,14 @@ function groupHeadHtml(sp, items, open) {
 function rowHtml(r) {
   const e = catEffective(r);
   const dirty = state.catalogDirty.has(r.ma_bravo);
-  const tags = [r.phan_loai_1, r.phan_loai_2].filter(Boolean).map(t => `<span class="cat-tag">${esc(t)}</span>`).join('');
+  const tags = [...new Set([r.phan_loai, r.phan_loai_1, r.phan_loai_2].filter(Boolean))].map(t => `<span class="cat-tag">${esc(t)}</span>`).join('');
   return `<tr class="cat-row${e.dat_hang ? '' : ' cat-off'}${dirty ? ' dirty' : ''}" data-cat="${esc(r.ma_bravo)}">
     <td class="c"><button type="button" role="switch" aria-checked="${e.dat_hang}" class="cat-switch${e.dat_hang ? ' on' : ''}" data-cat-dat aria-label="Đặt hàng — ${esc(r.ma_bravo)}"></button></td>
     <td>
       <div class="text-[13px] text-slate-800">${hl(r.ten_hang)}</div>
       <div class="font-mono text-[11px] text-slate-500">${hl(r.ma_bravo)} · ${r.code_ncc ? hl(r.code_ncc) : '—'}</div>
     </td>
-    <td class="hidden lg:table-cell whitespace-nowrap">${tags || '<span class="text-slate-400">—</span>'}</td>
+    <td class="hidden lg:table-cell">${tags || '<span class="text-slate-400">—</span>'}</td>
     <td class="r num text-slate-600 hidden md:table-cell">${fmt(r.gia)}</td>
     <td class="c"><div class="cat-muc" role="group" aria-label="Mức độ sử dụng — ${esc(r.ma_bravo)}">
       ${MUC_DO.map(([v, label, cls]) => {
