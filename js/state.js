@@ -1,8 +1,11 @@
 // ============ STATE DÙNG CHUNG ============
+import { LOAI_HANG_DEFAULT, isCcdcSession } from './utils.js';
+
 export const state = {
   token: null,
   user: null,
   mien: 'MB',
+  loaiHang: LOAI_HANG_DEFAULT,   // bộ lọc chung Phân loại (js/loai-hang.js); đang mở đợt thì = loại của đợt
   view: 'order',   // mặc định khi login: màn chi tiết ở chế độ "bảng thông tin" (danh mục, không thuộc đợt nào)
   sessions: [],
   currentSession: null,
@@ -19,6 +22,9 @@ export const state = {
   showKh: false,     // màn PM: hiện nhóm cột "Chỉ số kế hoạch" (nhớ trong localStorage)
   sort: { key: null, dir: 1 },   // 3.7: sắp xếp cột trong từng phân loại (dir 1 tăng, -1 giảm)
 };
+
+// Màn Chi tiết đang tính tồn kiểu CCDC/Thiết bị (cộng kho CCDC + KG CCDC): theo đợt, không có đợt thì theo bộ lọc.
+export const isCcdcView = () => (state.currentSession ? isCcdcSession(state.currentSession) : state.loaiHang === 'CCDC_TB');
 
 // ============ QUYỀN THEO VAI TRÒ ============
 // Role luôn là 1 trong 5 mã ADMIN | MANAGER | AM | PM | PURCHASING: order-login và order-api

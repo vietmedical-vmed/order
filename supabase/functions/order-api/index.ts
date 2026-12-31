@@ -428,6 +428,13 @@ function loaiHangOf(phanLoai: any): string {
   return (Object.keys(LOAI_HANG) as LoaiHang[]).find((k) => LOAI_HANG[k].phan_loai.includes(v)) || "";
 }
 
+// Loại hàng áp cho 1 đợt. Đợt cũ (loai_hang NULL) đều là đợt Tiêu hao; mã loại khác lỡ có dòng
+// trong đợt cũ thì vẫn giữ để không giấu số đã đặt.
+function inSessionLoai(session: any, p: any, hasItem: (ma: string) => boolean): boolean {
+  if (p.loai_hang === (session.loai_hang || LOAI_HANG_DEFAULT)) return true;
+  return !session.loai_hang && hasItem(maKey(p.ma_bravo));
+}
+
 // Loại hàng client gửi khi tạo đợt. Trống (trình duyệt còn cache bản cũ) -> mặc định Tiêu hao.
 function parseLoaiHang(v: any): LoaiHang {
   const s = String(v || "").trim() || LOAI_HANG_DEFAULT;
@@ -724,7 +731,7 @@ async function resolveStockCycledate(
 // Hàng đi đường + Hàng ký gửi: bảng logistics_input (nhập tay từ Excel, tạm thời).
 // ngayMo = ngày mở đợt: chốt tồn kho theo cycledate mới nhất có ngày <= ngày mở đợt (so theo DATE,
 // nên snapshot chốt cùng ngày mở đợt vẫn được tính) để không lấy nhầm log mở sau.
-// loaiHang = loại hàng của đợt: đợt CCDC/Thiết bị cộng thêm kho CCDC + KG CCDC vào tổng tồn.
+// loaiHang = loại hàng của đợt / bộ lọc Phân loại: CCDC/Thiết bị cộng thêm kho CCDC + KG CCDC vào tổng tồn.
 async function stockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string | null, loaiHang?: string | null) {
   // Aggregate DA/GU + logistics ngay trong DB (stock_agg). Cycledate hiệu lực chốt
   // trong hàm SQL. Đọc phân trang để không bị PostgREST cắt 1000 dòng (xem rpcAll).
@@ -732,6 +739,18 @@ async function stockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string |
     rpcAll(supa, "stock_agg", { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "mien"]),
     ccdcStockRows(supa, mien, ngayMo, loaiHang),
   ]);
+
+  // Cộng kho CCDC + KG CCDC (mọi miền có trong ccdc) vào map đã dựng.
+  const addCcdc = (map: Record<string, any>) => {
+    for (const r of ccdc) {
+      const k = maKey(r.ma_bravo);
+      const s = map[k] || (map[k] = { ton_kho: 0, hang_vet_thau: 0, hang_ktv_bv: 0, hang_di_duong: 0, tong_ton: 0 });
+      s.kho_ccdc = num(s.kho_ccdc) + num(r.kho_ccdc);
+      s.kg_ccdc = num(s.kg_ccdc) + num(r.kg_ccdc);
+      s.tong_ton += num(r.kho_ccdc) + num(r.kg_ccdc);
+    }
+    return map;
+  };
 
   const buildOne = (rows: any[]) => {
     const map: Record<string, any> = {};
@@ -749,24 +768,16 @@ async function stockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string |
   if (mien === "ALL") {
     const mb: any[] = [], mn: any[] = [];
     for (const r of (data || [])) (r.mien === "MN" ? mn : mb).push(r);
-    return mergeStock(buildOne(mb), buildOne(mn));   // ghép 2 miền + tính lại tong_ton
+    return addCcdc(mergeStock(buildOne(mb), buildOne(mn)));   // ghép 2 miền + tính lại tong_ton
   }
-  const map = buildOne(data || []);
-  for (const r of ccdc) {
-    const k = maKey(r.ma_bravo);
-    const s = map[k] || (map[k] = { ton_kho: 0, hang_vet_thau: 0, hang_ktv_bv: 0, hang_di_duong: 0, tong_ton: 0 });
-    s.kho_ccdc = num(s.kho_ccdc) + num(r.kho_ccdc);
-    s.kg_ccdc = num(s.kg_ccdc) + num(r.kg_ccdc);
-    s.tong_ton += num(r.kho_ccdc) + num(r.kg_ccdc);
-  }
-  return map;
+  return addCcdc(buildOne(data || []));
 }
 
-// Tồn kho CCDC + KG CCDC theo mã × CSH (sql/32). Chỉ đợt CCDC/Thiết bị dùng; loại khác -> [].
+// Tồn kho CCDC + KG CCDC theo mã × CSH (sql/32). Chỉ loại CCDC/Thiết bị dùng; loại khác -> [].
 async function ccdcStockRows(supa: SupabaseClient, mien: string, ngayMo?: string | null, loaiHang?: string | null): Promise<any[]> {
   if (loaiHang !== "CCDC_TB") return [];
   return await rpcAll(supa, "stock_ccdc_agg",
-    { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "csh"]);
+    { p_mien: mien, p_ngaymo: ngayMo ?? null }, ["ma_bravo", "mien", "csh"]);
 }
 
 // Filter "Chủ sở hữu ĐKLH" (stock.csh_dklh): bật cho Miền Nam, các nhóm sản phẩm dưới đây.
@@ -1053,9 +1064,12 @@ async function loadBoDongMap(supa: SupabaseClient): Promise<Record<string, strin
 // kết nối Postgres trực tiếp (SUPABASE_DB_URL — secret mặc định của Edge Functions) với
 // timeout riêng 60s cho đúng câu lệnh này, không nới timeout chung của các app dùng chung DB.
 // Không có SUPABASE_DB_URL -> quay về supa.rpc (vẫn bị giới hạn 8s).
-async function backtestRpc(supa: SupabaseClient, asofs: string[]): Promise<any[]> {
+async function backtestRpc(supa: SupabaseClient, asofs: string[], loaiHang: LoaiHang | null): Promise<any[]> {
+  // Tiêu hao gồm cả mã để trống phan_loai (như loaiHangOf).
+  const phanLoai = !loaiHang ? null : [...LOAI_HANG[loaiHang].phan_loai, ...(loaiHang === LOAI_HANG_DEFAULT ? [""] : [])];
+  const khoCcdc = loaiHang === "CCDC_TB";
   const viaRest = async () => {
-    const { data, error } = await supa.rpc("backtest_goi_y", { p_asofs: asofs });
+    const { data, error } = await supa.rpc("backtest_goi_y", { p_asofs: asofs, p_phan_loai: phanLoai, p_kho_ccdc: khoCcdc });
     if (error) throw new Error("Backtest: " + error.message);
     return data || [];
   };
@@ -1066,7 +1080,9 @@ async function backtestRpc(supa: SupabaseClient, asofs: string[]): Promise<any[]
     const rows = await sql.begin(async (tx: any) => {
       await tx`set local statement_timeout = '60s'`;
       // asofs đã kiểm tra dạng YYYY-MM -> literal mảng an toàn, tránh suy kiểu tham số mảng.
-      return await tx`select public.backtest_goi_y(${"{" + asofs.join(",") + "}"}::text[]) as r`;
+      // phanLoai là hằng số LOAI_HANG, có dấu cách / chuỗi rỗng nên phải bọc nháy kép.
+      const pl = phanLoai && "{" + phanLoai.map((x) => `"${x}"`).join(",") + "}";
+      return await tx`select public.backtest_goi_y(${"{" + asofs.join(",") + "}"}::text[], ${pl}::text[], ${khoCcdc}::boolean) as r`;
     });
     return (rows[0] && rows[0].r) || [];
   } catch (e) {
@@ -1132,7 +1148,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     if (!asofs.length || asofs.length > 12) throw new Error("Truyền 1–12 mốc mỗi lần");
     if (asofs.some((a) => !/^\d{4}-\d{2}$/.test(a))) throw new Error("Mốc phải có dạng YYYY-MM");
     const [list, cfg, grants] = await Promise.all([
-      backtestRpc(supa, asofs),
+      backtestRpc(supa, asofs, args.loai_hang ? parseLoaiHang(args.loai_hang) : null),
       getKConfig(supa),
       getGrants(supa, u),
     ]);
@@ -1488,7 +1504,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
     return out;
   },
 
-  async loadOrderScreen(supa, u, [sessionId, mien]) {
+  async loadOrderScreen(supa, u, [sessionId, mien, loaiHangLoc]) {
     // Phase 1: fetch session-independent data in parallel
     // (san_pham cho %SD nay lay trong usage_agg -> khong con loadSanPhamMap)
     const [sessionRaw, products0, grants, boDisplay, boDong] = await Promise.all([
@@ -1521,12 +1537,14 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       const set = parseScope(session.nhom_san_pham);
       if (set.size) products = products.filter((p: any) => set.has(normGroup(p.nhom_san_pham)));
     }
-    // Đợt theo loại hàng (Tiêu hao | CCDC/Thiết bị). Đợt cũ không có loai_hang -> không lọc.
-    if (session && session.loai_hang) products = products.filter((p: any) => p.loai_hang === session.loai_hang);
+    // Loại hàng: xem đợt -> theo đợt; bảng thông tin -> theo bộ lọc Phân loại trên thanh tab
+    // (client cũ không gửi -> không lọc). Đợt cũ lọc sau khi đọc dòng đặt (xem inSessionLoai).
+    const locLoai: string | null = session ? session.loai_hang : (loaiHangLoc ? parseLoaiHang(loaiHangLoc) : null);
+    if (locLoai) products = products.filter((p: any) => p.loai_hang === locLoai);
 
     const effMien: string = session ? session.mien : (mien || "");
     const ngayMo: string | null = session ? session.ngay_mo : null;
-    const loaiHang: string | null = session ? session.loai_hang : null;
+    const loaiHang = locLoai;
 
     // Phase 2: stock + cached indicators + items — parallel
     const itemMap: Record<string, any> = {};
@@ -1559,7 +1577,7 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       (its as any[]).forEach((r) => { itemMap[maKey(r.ma_bravo)] = r; });
     } else if (effMien === "ALL") {
       const [sm, ind, sa, its] = await Promise.all([
-        stockMapFor(supa, "ALL"),
+        stockMapFor(supa, "ALL", null, loaiHang),
         loadCachedIndicators(supa, "ALL"),
         latestCycledate(supa),
         session ? docDongDot(supa, session.session_id) : Promise.resolve([]),
@@ -1567,6 +1585,8 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       stockMap = sm; indicatorMap = ind; stockAsof = sa;
       (its as any[]).forEach((r) => { itemMap[maKey(r.ma_bravo)] = r; });
     }
+
+    if (session && !session.loai_hang) products = products.filter((p: any) => inSessionLoai(session, p, (k) => !!itemMap[k]));
 
     // 5. build rows
 
@@ -2060,6 +2080,12 @@ const H: Record<string, (supa: SupabaseClient, u: any, args: any[]) => Promise<a
       filtered = filtered.filter((p: any) => set.has((p.nhom_san_pham || "").toLowerCase()));
     }
 
+    // Lọc theo loại hàng của vật tư (bộ lọc Phân loại); client cũ không gửi -> không lọc.
+    if (filter.loai_hang) {
+      const loai = parseLoaiHang(filter.loai_hang);
+      filtered = filtered.filter((p: any) => p.loai_hang === loai);
+    }
+
     // Lọc theo quyền (AM theo BU, PM theo scope)
     const grants = await getGrants(supa, u);
     const visFilter = makeVisibleFilter(u.role, grants);
@@ -2400,9 +2426,10 @@ async function buildExportData(supa: SupabaseClient, sessionId: string, visible:
     stockMap = applySessionCsh(prods, stockMap0, cm, mienExp, sessCsh);
   }
 
+  const itemKeys = new Set((items || []).map((it) => maKey(it.ma_bravo)));
   const spGyE: Record<string, any> = {};
   for (const p of prods) {
-    if (session.loai_hang && p.loai_hang !== session.loai_hang) continue;   // gợi ý khớp màn hình
+    if (!inSessionLoai(session, p, (k) => itemKeys.has(k))) continue;   // gợi ý khớp màn hình
     const spk = normKey(p.san_pham);
     if (!spk) continue;
     const ind = indicatorMap[maKey(p.ma_bravo)] || {};

@@ -1,12 +1,13 @@
 // ============ MÀN ĐẶT HÀNG (Chi tiết) ============
-import { $, $$, esc, fmt, dash0, fmtVND, debounce, viCmp, splitGroups, loaiHangLabel, LOAI_HANG_DEFAULT, isCcdcSession } from '../utils.js';
+import { $, $$, esc, fmt, dash0, fmtVND, debounce, viCmp, splitGroups, loaiHangLabel, loaiHangOfSession, LOAI_HANG_DEFAULT } from '../utils.js';
 import { DRAFT_KEY } from '../config.js';
 import { rpc } from '../api.js';
-import { state, canCreateSession, canApprove, userMiens } from '../state.js';
+import { state, canCreateSession, canApprove, userMiens, isCcdcView } from '../state.js';
 import { toast } from '../toast.js';
 import { askConfirm, trapModal } from '../modal.js';
 import { loadSessions } from '../session.js';
 import { renderView } from '../router.js';
+import { syncLoaiSeg } from '../loai-hang.js';
 import { setupOrderTable, lockColumnWidths, applyStickyCols, syncScrollWidths, invalidateTableMetrics, didDrag } from '../table-sticky.js';
 import { exportToExcel } from '../export-excel.js';
 import { normKey, bosOf, useBoView, splitByBo, splitByDong, skipSharedWrap, SHARED_LABEL, SHARED_DONG_LABEL, SHARED_IN_DONG_LABEL, OTHER_LABEL } from '../bo-order.js';
@@ -202,10 +203,10 @@ const CCDC_COLUMNS = BASE_COLUMNS.flatMap(c => {
   if (c.key === 'tong_ton' || c.key === 'moi') return [{ ...c, title: c.title.replace('Kho DA + Ký gửi', CCDC_STOCK_TEXT) }];
   return [c];
 });
-const baseColumns = () => (isCcdcSession(state.currentSession) ? CCDC_COLUMNS : BASE_COLUMNS);
+const baseColumns = () => (isCcdcView() ? CCDC_COLUMNS : BASE_COLUMNS);
 
 function columns() {
-  if (!state.currentSession) return BASE_COLUMNS;
+  if (!state.currentSession) return baseColumns();
   return regionMode() ? regionColumns() : baseColumns().concat(SESSION_COLUMNS);
 }
 
@@ -379,6 +380,15 @@ function bindFilterBarOnce() {
   });
 }
 
+// ============ BỘ LỌC CHUNG PHÂN LOẠI (js/loai-hang.js) ============
+// Mỗi đợt chỉ có 1 loại hàng -> đổi loại (ở bất kỳ tab nào) là thoát đợt đang mở, giống đổi miền.
+export async function leaveSessionForLoai() {
+  if (state.changes.size > 0 && !(await askConfirm({ title: 'Chuyển phân loại', message: 'Có thay đổi chưa lưu. Chuyển phân loại sẽ thoát đợt và mất thay đổi. Tiếp tục?', danger: true }))) return false;
+  state.changes.clear();
+  state.pinnedSessionId = null;
+  return true;
+}
+
 // ============ CHẾ ĐỘ XEM: THEO BỘ / A→Z ============
 const VIEW_KEY = 'order_view_mode';
 
@@ -417,7 +427,9 @@ export async function initOrderView() {
   await loadOrderData();
 }
 
+let _loadSeq = 0;
 export async function loadOrderData(pinSessionId) {
+  const seq = ++_loadSeq;
   const host = $('#orderTableHost');
   host.innerHTML = tableSkeleton();
   $('#orderStats').innerHTML = '';
@@ -425,7 +437,8 @@ export async function loadOrderData(pinSessionId) {
   if (bannerHost) bannerHost.innerHTML = '';
   try {
     const sid = pinSessionId || state.pinnedSessionId || null;
-    const data = await rpc('loadOrderScreen', sid, state.mien);
+    const data = await rpc('loadOrderScreen', sid, state.mien, state.loaiHang);
+    if (seq !== _loadSeq) return;   // đã đổi Phân loại / miền trong lúc tải
     if (!data || typeof data !== 'object') {
       throw new Error('Server trả về dữ liệu rỗng (' + (data === null ? 'null' : typeof data) + '). Xem log Supabase Edge Function order-api.');
     }
@@ -436,6 +449,8 @@ export async function loadOrderData(pinSessionId) {
     syncViewButtons();
     state.readOnly = !!data.readOnly;
     state.currentSession = data.session || null;
+    // Mở đợt (từ Quản lý, email, vừa tạo) -> thẻ Phân loại theo loại của đợt.
+    if (data.session) { state.loaiHang = loaiHangOfSession(data.session); syncLoaiSeg(); }
     state.otherMien = data.session && data.other_mien ? data.other_mien : null;
     // Giữ đúng đợt đang xem cho các lần tải lại sau (đến khi đổi miền).
     state.pinnedSessionId = data.session ? data.session.session_id : null;
@@ -458,6 +473,7 @@ export async function loadOrderData(pinSessionId) {
     updateOrderStats();
     updateDraftIndicator();
   } catch (e) {
+    if (seq !== _loadSeq) return;
     console.error('[loadOrderData] error:', e);
     host.innerHTML = errorBox('Lỗi tải dữ liệu: ' + e.message, 'orderRetry');
     const retry = $('#orderRetry');
@@ -1382,7 +1398,7 @@ function updateOrderStats() {
 
   $('#orderStats').innerHTML = [
     statCard({ label: 'Tổng SKU', value: fmtInt(totalSku), sub: 'trong danh mục', accent: 'slate' }),
-    statCard({ label: 'Tổng tồn', value: fmtInt(totalStock), sub: isCcdcSession(state.currentSession) ? 'DA + Ký gửi + CCDC + KG CCDC' : 'DA + Ký gửi', accent: 'primary' }),
+    statCard({ label: 'Tổng tồn', value: fmtInt(totalStock), sub: isCcdcView() ? 'DA + Ký gửi + CCDC + KG CCDC' : 'DA + Ký gửi', accent: 'primary' }),
     statCard({ label: 'Tổng SL yêu cầu', value: fmtInt(totalReqQty), sub: 'SL yêu cầu', accent: 'primary' }),
     statCard({ label: 'Tổng giá trị yêu cầu', value: fmtVND(totalReqValue), sub: 'SL yêu cầu × đơn giá', accent: 'warning' }),
     statCard({ label: 'Tổng giá trị đặt hàng', value: fmtVND(totalOrderValue), sub: 'SL đặt hàng × đơn giá', accent: 'warning' }),

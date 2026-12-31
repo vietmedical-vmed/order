@@ -5,7 +5,7 @@
 //  - Bảng: SKU nhóm theo Sản phẩm; dòng cha có checkbox cả nhóm, tiến độ, gán mức độ SD hàng loạt.
 //    Chỉ vẽ dòng con của nhóm đang mở; tìm kiếm / lọc còn ít dòng thì tự mở hết.
 //  - Thanh lưu dính đáy (giống tab Cấu hình): số thay đổi, Hoàn tác, Lưu.
-import { $, esc, fmt, debounce, viCmp, LOAI_HANG } from '../utils.js';
+import { $, esc, fmt, debounce, viCmp, loaiHangLabel } from '../utils.js';
 import { rpc, rpcOpts } from '../api.js';
 import { state, canEditCatalog } from '../state.js';
 import { toast } from '../toast.js';
@@ -20,7 +20,6 @@ const MUC_DO = [
 const NO_BU = '__none__';
 const NO_GRP = '__nogrp__';
 const NO_SP = '(không có sản phẩm)';
-const NO_PL = '__nopl__';
 // Lọc còn ≤ số dòng này thì tự mở mọi nhóm Sản phẩm.
 const AUTO_OPEN_MAX = 80;
 
@@ -32,7 +31,6 @@ const isPM = () => state.user && state.user.role === 'PM';
 const rowBU = r => r.bu_code || NO_BU;
 const rowGrp = r => r.nhom_san_pham || NO_GRP;
 const rowSP = r => r.san_pham || NO_SP;
-const rowPl = r => r.phan_loai || NO_PL;
 const grpLabel = g => (g === NO_GRP ? '(Chưa có nhóm)' : g);
 
 // ---------- Thanh lọc trên header (tồn tại suốt phiên -> bind 1 lần) ----------
@@ -45,13 +43,6 @@ function bindFilterOnce() {
     state.catOpen.clear();
     renderAll();
   }, 200));
-  $('#catPl').addEventListener('change', e => {
-    if (!$('#catalogHost')) return;
-    state.catFilter.pl = e.target.value;
-    state.catOpen.clear();
-    syncPlSelect();
-    renderAll();
-  });
   $('#catStSeg').addEventListener('click', e => {
     const b = e.target.closest('[data-cat-st]');
     if (!b || !$('#catalogHost')) return;
@@ -72,26 +63,16 @@ function syncStatusSeg() {
   });
 }
 
-// Ô lọc Phân loại (cột dm_vat_tu.phan_loai): chọn cả loại hàng của đợt ("loai:CCDC_TB")
-// hoặc đúng 1 giá trị ("pl:CCDC"). Chỉ liệt kê loại / giá trị có trong danh mục đã tải.
-function syncPlSelect() {
-  const sel = $('#catPl');
-  if (!sel) return;
-  const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
-  const loais = Object.keys(LOAI_HANG).filter(k => state.catalog.some(r => r.loai_hang === k));
-  const pls = [...new Set(state.catalog.filter(r => r.phan_loai !== undefined).map(rowPl))]
-    .sort((a, b) => (a === NO_PL ? 1 : b === NO_PL ? -1 : viCmp(a, b)));
-  sel.innerHTML = opt('', 'Tất cả phân loại')
-    + (loais.length ? `<optgroup label="Loại hàng của đợt">${loais.map(k => opt('loai:' + k, LOAI_HANG[k])).join('')}</optgroup>` : '')
-    + (pls.length ? `<optgroup label="Phân loại">${pls.map(p => opt('pl:' + p, p === NO_PL ? '(Để trống)' : p)).join('')}</optgroup>` : '');
-  sel.value = state.catFilter.pl;
-  sel.classList.toggle('ctl-active', !!state.catFilter.pl);
-}
+// Bộ lọc chung Phân loại (thẻ trượt ở hàng tab): cả cây phạm vi, bộ đếm và bảng chỉ tính loại đang chọn.
+const inLoai = r => r.loai_hang === undefined || r.loai_hang === state.loaiHang;
+const loaiCatalog = () => state.catalog.filter(inLoai);
 
-function matchPl(r) {
-  const v = state.catFilter.pl;
-  if (!v) return true;
-  return v.startsWith('loai:') ? r.loai_hang === v.slice(5) : rowPl(r) === v.slice(3);
+// Đổi loại chỉ vẽ lại, không tải lại -> giữ nguyên các thay đổi chưa lưu của cả 2 loại.
+export function renderCatalogByLoai() {
+  if (!$('#catalogHost')) return;
+  if (state.catFilter.scope && !loaiCatalog().some(inScope)) state.catFilter.scope = null;
+  state.catOpen.clear();
+  renderAll();
 }
 
 // ---------- Phần tử trong template (dựng lại mỗi lần vào tab -> bind mỗi lần) ----------
@@ -119,12 +100,11 @@ export async function initCatalogView() {
   state.catalog = [];
   state.catalogIndex = new Map();
   state.catalogDirty = new Map();
-  state.catFilter = { search: '', status: 'all', pl: '', scope: null };   // scope: null | { kind: 'bu'|'grp', value }
+  state.catFilter = { search: '', status: 'all', scope: null };   // scope: null | { kind: 'bu'|'grp', value }
   state.catOpen = new Map();   // sp -> true/false do user tự mở/gập (không có = theo mặc định)
   state.catSaving = false;
   const searchEl = $('#catSearch'); if (searchEl) searchEl.value = '';
   syncStatusSeg();
-  syncPlSelect();
 
   bindFilterOnce();
   bindViewEvents();
@@ -140,7 +120,6 @@ async function loadCatalog() {
     if (!$('#catalogHost')) return;   // đã rời tab trong lúc tải
     state.catalog = Array.isArray(list) ? list : [];
     state.catalogIndex = new Map(state.catalog.map(r => [r.ma_bravo, r]));
-    syncPlSelect();
     renderAll();
   } catch (e) {
     if (!$('#catalogHost')) return;
@@ -183,7 +162,7 @@ function inScope(r) {
 function filteredCatalog() {
   const f = state.catFilter;
   return state.catalog.filter(r => {
-    if (!inScope(r) || !matchPl(r)) return false;
+    if (!inLoai(r) || !inScope(r)) return false;
     if (f.status === 'on' && !catEffective(r).dat_hang) return false;
     if (f.status === 'off' && catEffective(r).dat_hang) return false;
     if (f.status === 'dirty' && !state.catalogDirty.has(r.ma_bravo)) return false;
@@ -245,7 +224,7 @@ function renderTree() {
   if (!el) return;
   el.classList.remove('hidden');
   const buMap = new Map();   // bu_code -> { label, grps: Map(nhom -> rows), rows }
-  state.catalog.forEach(r => {
+  loaiCatalog().forEach(r => {
     const bu = rowBU(r);
     if (!buMap.has(bu)) buMap.set(bu, { label: bu === NO_BU ? '(Chưa gán BU)' : (r.bu || r.bu_code), grps: new Map(), rows: [] });
     const b = buMap.get(bu);
@@ -269,7 +248,7 @@ function renderTree() {
   });
   // Không có dữ liệu BU (vd. backend chưa trả bu_code) -> chỉ liệt kê nhóm.
   const flat = bus.length === 1 && bus[0][0] === NO_BU;
-  let html = `<div class="cat-tree-head">Phạm vi</div>` + node('', '', 'Tất cả vật tư', state.catalog, 'cat-tree-all');
+  let html = `<div class="cat-tree-head">Phạm vi</div>` + node('', '', 'Tất cả vật tư', loaiCatalog(), 'cat-tree-all');
   bus.forEach(([code, b]) => {
     if (!flat) html += node('bu', code, b.label, b.rows, 'cat-tree-bu');
     [...b.grps.entries()].sort((x, y) => viCmp(grpLabel(x[0]), grpLabel(y[0])))
@@ -282,15 +261,16 @@ function renderPmBar() {
   const el = $('#catPmBar');
   if (!el) return;
   el.classList.remove('hidden');
+  const all = loaiCatalog();
   const grps = new Map();
-  state.catalog.forEach(r => {
+  all.forEach(r => {
     const g = rowGrp(r);
     if (!grps.has(g)) grps.set(g, []);
     grps.get(g).push(r);
   });
   if (!grps.size) {
     el.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 px-4 py-3 text-[13px] text-slate-600">
-      Bạn chưa được gán nhóm sản phẩm nào. Liên hệ Admin để được phân quyền.</div>`;
+      ${state.catalog.length ? `Nhóm bạn phụ trách không có vật tư ${esc(loaiHangLabel(state.loaiHang))}.` : 'Bạn chưa được gán nhóm sản phẩm nào. Liên hệ Admin để được phân quyền.'}</div>`;
     return;
   }
   const chip = (kind, value, label, rows) => {
@@ -303,9 +283,9 @@ function renderPmBar() {
   const sorted = [...grps.entries()].sort((a, b) => viCmp(grpLabel(a[0]), grpLabel(b[0])));
   el.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 px-4 py-3">
     <div class="text-[13px] text-slate-700 mb-2">Bạn phụ trách <strong>${fmt(grps.size)}</strong> nhóm sản phẩm · đang đặt
-      <strong>${fmt(countOn(state.catalog))}</strong>/${fmt(state.catalog.length)} SKU</div>
+      <strong>${fmt(countOn(all))}</strong>/${fmt(all.length)} SKU</div>
     <div class="flex flex-wrap gap-1.5" role="group" aria-label="Lọc theo nhóm sản phẩm">
-      ${chip('', '', 'Tất cả', state.catalog)}${sorted.map(([g, rows]) => chip('grp', g, grpLabel(g), rows)).join('')}
+      ${chip('', '', 'Tất cả', all)}${sorted.map(([g, rows]) => chip('grp', g, grpLabel(g), rows)).join('')}
     </div>
   </div>`;
 }
@@ -456,13 +436,17 @@ function afterRowsChange(rows) {
 function updateCounters() {
   const counter = $('#catCounter');
   if (counter) {
-    counter.textContent = `Đang đặt ${fmt(countOn(state.catalog))}/${fmt(state.catalog.length)} · hiển thị ${fmt([..._groups.values()].reduce((n, a) => n + a.length, 0))}`;
+    const all = loaiCatalog();
+    counter.textContent = `Đang đặt ${fmt(countOn(all))}/${fmt(all.length)} · hiển thị ${fmt([..._groups.values()].reduce((n, a) => n + a.length, 0))}`;
   }
   const bar = $('#catSaveBar');
   if (!bar) return;
   const n = state.catalogDirty.size;
   bar.classList.toggle('hidden', n === 0 && !state.catSaving);
   $('#catDirtyCount').textContent = fmt(n);
+  // Lưu / Hoàn tác áp cho cả 2 loại -> nói rõ khi có thay đổi nằm ở loại đang không hiện.
+  const hiddenN = [...state.catalogDirty.keys()].filter(ma => !inLoai(state.catalogIndex.get(ma) || {})).length;
+  $('#catDirtyOther').textContent = hiddenN ? ` (gồm ${fmt(hiddenN)} ở phân loại khác)` : '';
   const btn = $('#catSave');
   btn.disabled = state.catSaving;
   btn.textContent = state.catSaving ? 'Đang lưu…' : `Lưu thay đổi (${fmt(n)})`;

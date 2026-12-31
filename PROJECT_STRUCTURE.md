@@ -27,6 +27,7 @@ order/
 │   ├── session.js                  # Nạp danh sách đợt (dùng chung Chi tiết + Quản lý)
 │   ├── router.js                   # Đổi màn hình theo state.view
 │   ├── utils.js                    # $, $$, định dạng số/ngày, debounce, esc, viCmp
+│   ├── loai-hang.js                # Bộ lọc chung Phân loại (thẻ trượt Tiêu hao | CCDC/Thiết bị)
 │   ├── modal.js                    # askConfirm + focus trap dùng chung
 │   ├── toast.js                    # Toast xếp chồng (tối đa 3)
 │   ├── table-sticky.js             # Đông cứng cột + header nổi của bảng đặt hàng
@@ -85,6 +86,7 @@ order/
 │   ├── 28_bo_vat_tu_dong_san_pham.sql  # dm_bo_vat_tu.dong_san_pham + seed gợi ý (+ ROLLBACK)
 │   ├── 31_session_loai_hang.sql    # order_sessions.loai_hang: Tiêu hao | CCDC/Thiết bị (+ ROLLBACK)
 │   ├── 32_stock_ccdc_agg.sql       # RPC tồn kho CCDC + KG CCDC cho đợt CCDC/Thiết bị (+ ROLLBACK)
+│   ├── 33_backtest_loai_hang.sql   # backtest_goi_y lọc theo loại hàng (+ ROLLBACK)
 │   └── schema.sql                  # Schema tham chiếu (bản cũ)
 │
 ├── scripts/                        # Tiện ích migrate & vận hành (Python)

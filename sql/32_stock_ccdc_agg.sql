@@ -2,7 +2,7 @@
 --  stock_ccdc_agg — tồn kho CCDC và KG CCDC (stock.warehousetype) theo mã + chủ
 --  sở hữu ĐKLH. Chỉ dùng cho đợt CCDC/Thiết bị (order_sessions.loai_hang = 'CCDC_TB'):
 --    Tổng tồn = Kho DA + Ký gửi + Kho CCDC + KG CCDC.
---  Đợt Tiêu hao và Bảng thông tin không gọi hàm này.
+--  Chỉ gọi cho loại CCDC/Thiết bị (đợt, Bảng thông tin, Kiểm chứng gợi ý); Tiêu hao không gọi.
 --
 --  Chốt cycledate giống stock_agg / stock_csh_agg (mới nhất <= ngày mở đợt, theo
 --  từng miền). Lô chưa có csh_dklh gom vào csh = ''. Đợt không gắn CSH thì cộng mọi csh.

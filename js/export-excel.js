@@ -1,7 +1,7 @@
 // Xuất Excel — SheetJS nạp lười 1 lần khi cần (không ảnh hưởng tốc độ mở app).
 import { $, num0, isCcdcSession } from './utils.js';
 import { rpc } from './api.js';
-import { state } from './state.js';
+import { state, isCcdcView } from './state.js';
 import { toast } from './toast.js';
 import { orderRowsForExport, bosOf } from './bo-order.js';
 
@@ -60,15 +60,16 @@ async function exportCatalogToExcel() {
     const rows = catalogRowsForExport();
     if (!rows || !rows.length) { toast('Chưa có dữ liệu để xuất', 'error'); return; }
     const XLSX = await loadSheetJS();
+    const ccdcCols = isCcdcView() ? CCDC_EXPORT : [];
     const header = ['Mã Bravo','Mã NCC','Tên hàng','Nhóm hàng','Phân loại','Chủ sở hữu ĐKLH','Mức độ SD',
-      'Kho DA','Ký gửi','Kho GU','Đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
+      'Kho DA','Ký gửi',...ccdcCols.map(c => c[0]),'Kho GU','Đi đường','Tổng tồn','Hệ số tồn kho TC (tháng)',
       'SL TH FY24','SL TH FY25','SL TH FY26 YTD',
       '% SD','TB tháng TH','TB KH','MoI (tháng)','Gợi ý'];
     const aoa = [withBo(header, BO_HEADER)];
     orderRowsForExport(rows, thanhPhanOf).forEach(({ row: r, khoi }) => {
       aoa.push(withBo([
         r.ma_bravo, r.code_ncc, r.ten_hang, r.nhom_hang, r.phan_loai, r.chu_so_huu || '', r.muc_do_sd || '',
-        num0(r.ton_kho), num0(r.hang_ktv_bv), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton), stdMonths(r),
+        num0(r.ton_kho), num0(r.hang_ktv_bv), ...ccdcCols.map(c => num0(r[c[1]])), num0(r.hang_vet_thau), num0(r.hang_di_duong), num0(r.tong_ton), stdMonths(r),
         num0(r.sl_th_fy24), num0(r.sl_th_fy25), num0(r.sl_th_fy26_ytd),
         pctInt(r.ty_le_sd_pct), num0(r.tb_th), num0(r.tb_kh_3_thang), moi(r), num0(r.goi_y_dat),
       ], [khoi, bosOf(r.phan_loai).join(', ')]));
@@ -76,14 +77,14 @@ async function exportCatalogToExcel() {
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = withBo([
       { wch: 14 }, { wch: 14 }, { wch: 34 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
-      { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
+      { wch: 11 }, { wch: 11 }, ...ccdcCols.map(c => ({ wch: c[2] })), { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
       { wch: 12 }, { wch: 12 }, { wch: 14 },
       { wch: 8 }, { wch: 13 }, { wch: 10 }, { wch: 11 }, { wch: 9 },
     ], BO_COLS);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Bảng thông tin');
     const mien = state.mien || 'ALL';
-    const fname = `bang-thong-tin_${mien}_${new Date().toLocaleDateString('sv-SE')}.xlsx`;
+    const fname = `bang-thong-tin_${mien}${ccdcCols.length ? '_CCDC-TB' : ''}_${new Date().toLocaleDateString('sv-SE')}.xlsx`;
     XLSX.writeFile(wb, fname);
     toast(`Đã xuất ${rows.length} dòng ra Excel (.xlsx)`);
   } catch (e) {

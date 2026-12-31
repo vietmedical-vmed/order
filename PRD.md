@@ -249,7 +249,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
 
 **F6. Danh mục đặt hàng (Admin / Manager / PM)**
 1. Phạm vi lọc: Admin / Manager dùng cây BU > Nhóm SP ở cột trái; PM dùng hàng chip các nhóm mình phụ trách kèm dòng tóm tắt. Mỗi mục hiện số SKU đang đặt / tổng và chấm cam khi có thay đổi chưa lưu.
-2. Thanh lọc: tìm theo mã Bravo / code NCC / tên hàng / sản phẩm (tô sáng chữ khớp); phân loại (theo loại hàng của đợt: Tiêu hao, CCDC/Thiết bị; hoặc theo từng giá trị `dm_vat_tu.phan_loai`); trạng thái Tất cả / Đang đặt / Chưa đặt / Chưa lưu; Mở / Gập tất cả; Đặt hết / Bỏ hết vật tư đang lọc.
+2. Thanh lọc: tìm theo mã Bravo / code NCC / tên hàng / sản phẩm (tô sáng chữ khớp); trạng thái Tất cả / Đang đặt / Chưa đặt / Chưa lưu; Mở / Gập tất cả; Đặt hết / Bỏ hết vật tư đang lọc.
 3. SKU nhóm theo Sản phẩm (dòng cha gập/mở, ABC tiếng Việt). Dòng cha có checkbox đặt cả sản phẩm, thanh tiến độ, số chưa lưu và "Gán mức độ…" cho cả sản phẩm. Chỉ vẽ dòng con của nhóm đang mở; đang tìm kiếm hoặc lọc còn ≤ 80 dòng thì tự mở hết.
 4. Sửa `dat_hang` bằng công tắc, `muc_do_sd` bằng 3 nút Hay / Ít / Hiếm ("Hay sử dụng" / "Ít sử dụng" / "Hiếm khi sử dụng"; bấm lại nút đang chọn để bỏ). PM chỉ thấy và sửa SKU trong scope. Safety stock cấu hình theo nhóm sản phẩm ở tab Cấu hình.
 5. Thanh lưu dính đáy (số thay đổi, Hoàn tác, Lưu). Rời tab khi còn thay đổi chưa lưu phải xác nhận. Lưu (`saveCatalog`): gom patch giống nhau, UPDATE theo lô 200 SKU.
@@ -323,6 +323,13 @@ Edge Function khác:
 ### 6.2 Yêu cầu theo màn hình
 
 Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Danh mục đặt hàng · Báo cáo đặt hàng · Kiểm chứng gợi ý · Cấu hình hệ thống · Nhật ký. Tab ẩn theo quyền (xem 4.2). Bộ lọc nằm trên header, phía trên các tab.
+
+**Bộ lọc chung Phân loại** (`js/loai-hang.js`): thẻ trượt Tiêu hao | CCDC/Thiết bị ở cuối hàng tab. Mở app là Tiêu hao, giữ nguyên khi chuyển tab; ẩn ở Cấu hình và Nhật ký.
+- Chi tiết đặt hàng: chưa mở đợt thì bảng thông tin chỉ gồm vật tư thuộc loại đang chọn. Mở đợt thì thẻ theo loại hàng của đợt; đổi thẻ khi đang mở đợt là thoát đợt (hỏi lại nếu có số chưa lưu).
+- Quản lý đặt hàng: lọc đợt theo loại hàng, cả file Excel danh sách. Đợt cũ (`loai_hang` NULL) tính là Tiêu hao.
+- Danh mục đặt hàng: lọc cây phạm vi, bộ đếm và bảng. Đổi thẻ không mất thay đổi chưa lưu; Lưu / Hoàn tác áp cho cả 2 loại. Mã không thuộc loại nào (B21) không hiện.
+- Báo cáo đặt hàng: lọc theo loại hàng của vật tư (không theo loại của đợt).
+- Kiểm chứng gợi ý: tính lại chỉ với vật tư thuộc loại đang chọn (RPC `backtest_goi_y`, sql/33).
 
 **M1. Đăng nhập** — logo VietMedical, username/password, ghi nhớ đăng nhập. Header có avatar tròn chữ viết tắt + badge role, nút Reload và Đăng xuất. Cảnh báo token sắp hết hạn. Đổi mật khẩu trong app.
 
@@ -490,7 +497,7 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 | `session_stats()` | SKU / SL theo đợt |
 | `refresh_usage_indicators()` | Tính lại cache chỉ số |
 | `logistics_replace_snapshot(p_date, p_rows, p_dry_run)` | Ghi 1 snapshot logistics (chỉ service_role) |
-| `backtest_goi_y(p_asofs)` | Dữ liệu kiểm chứng gợi ý |
+| `backtest_goi_y(p_asofs, p_phan_loai, p_kho_ccdc)` | Dữ liệu kiểm chứng gợi ý, lọc theo loại hàng (sql/33) |
 
 ---
 
@@ -527,8 +534,8 @@ public.sale_target         kế hoạch theo miền/tháng (nguồn TB KH)
 - `CCDC_TB` (CCDC/Thiết bị): `CCDC`, `THIẾT BỊ`, `KHÁC`.
 - Giá trị khác (`TRAINING`, `DỊCH VỤ KHÁC`) không thuộc loại nào, không hiện ở đợt mới.
 - Vẫn cần `dat_hang = true`: mã CCDC / thiết bị chưa bật đặt hàng thì không hiện trong đợt.
-- Đợt tạo trước 2026-12-31 có `loai_hang` NULL: không lọc theo loại hàng.
-- Đợt CCDC/Thiết bị: `Tổng tồn = Kho DA + Ký gửi + Kho CCDC + KG CCDC` (RPC `stock_ccdc_agg`, sql/32); MoI và Gợi ý tính theo tổng này. Màn hình và Excel có thêm 2 cột Kho CCDC, KG CCDC. Đợt Tiêu hao, đợt cũ và Bảng thông tin giữ `DA + ký gửi`.
+- Đợt tạo trước 2026-12-31 có `loai_hang` NULL: tính là đợt Tiêu hao; mã loại khác đã có dòng trong đợt vẫn hiện.
+- Đợt CCDC/Thiết bị: `Tổng tồn = Kho DA + Ký gửi + Kho CCDC + KG CCDC` (RPC `stock_ccdc_agg`, sql/32); MoI và Gợi ý tính theo tổng này. Màn hình và Excel có thêm 2 cột Kho CCDC, KG CCDC. Bảng thông tin và Kiểm chứng gợi ý khi chọn CCDC/Thiết bị tính giống vậy. Tiêu hao và đợt cũ giữ `DA + ký gửi`.
 
 **B11. Phạm vi**: AM theo miền + BU; PM theo scope; mọi role theo `users.nhom_san_pham` nếu có. Server chặn cả đọc và ghi; frontend hiển thị chỉ đọc khi không có action. PM và Manager chỉ xác nhận, phê duyệt, từ chối được đợt có ít nhất 1 nhóm trong phạm vi của mình, hoặc đợt "tất cả nhóm"; PM chưa có scope thì không duyệt được đợt nào.
 

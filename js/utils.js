@@ -21,6 +21,8 @@ export const LOAI_HANG = { TIEU_HAO: 'Tiêu hao', CCDC_TB: 'CCDC/Thiết bị' }
 export const LOAI_HANG_DEFAULT = 'TIEU_HAO';
 export const loaiHangLabel = v => LOAI_HANG[v] || '';
 // Đợt CCDC/Thiết bị: tổng tồn cộng thêm kho CCDC + KG CCDC, có 2 cột riêng trên màn và Excel.
+// Loại hàng để lọc 1 đợt: đợt cũ chưa có loại hàng đều là đợt Tiêu hao.
+export const loaiHangOfSession = s => (s && s.loai_hang) || LOAI_HANG_DEFAULT;
 export const isCcdcSession = s => !!s && s.loai_hang === 'CCDC_TB';
 
 export function debounce(fn, ms) {

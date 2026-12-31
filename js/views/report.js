@@ -2,8 +2,9 @@
 // Năm tài chính T4 → T3. Số liệu = Σ sl_dat_hang của đợt APPROVED / COMPLETED / CLOSED.
 // Bố cục: thẻ KPI → biểu đồ theo tháng (chia miền) + top nhóm SP → bảng nhóm SP × tháng
 // (thu/mở theo nhóm, dòng tổng) → panel chi tiết đợt khi bấm 1 vật tư.
-import { $, $$, esc, fmt, debounce, viCmp, fmtVND } from '../utils.js';
+import { $, $$, esc, fmt, debounce, viCmp, fmtVND, loaiHangLabel } from '../utils.js';
 import { rpc } from '../api.js';
+import { state } from '../state.js';
 import { toast } from '../toast.js';
 import { trapModal } from '../modal.js';
 import { loadSheetJS } from '../export-excel.js';
@@ -134,7 +135,7 @@ export async function initReportView() {
   await loadReport();
 }
 
-async function loadReport() {
+export async function loadReport() {
   const host = $('#reportHost');
   if (!host) return;
   const seq = ++_loadSeq;
@@ -147,7 +148,7 @@ async function loadReport() {
     const fy = Number($('#rptFY')?.value) || fyNow();
     const groups = _selectedGroups.size ? [..._selectedGroups] : [];
 
-    const result = await rpc('loadOrderReport', { mien, bu, groups, fy });
+    const result = await rpc('loadOrderReport', { mien, bu, groups, fy, loai_hang: state.loaiHang });
     if (seq !== _loadSeq) return;
     _data = {
       fy: result.fy || fy,
@@ -264,7 +265,7 @@ function render() {
 
   if (!_data.rows.length) {
     host.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 empty-state">
-      Chưa có đợt đã duyệt nào trong năm tài chính ${esc(fyLabel(fy))} với bộ lọc này.</div>`;
+      Chưa có hàng ${esc(loaiHangLabel(state.loaiHang))} nào được duyệt trong năm tài chính ${esc(fyLabel(fy))} với bộ lọc này.</div>`;
     return;
   }
   if (!rows.length) {

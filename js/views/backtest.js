@@ -9,10 +9,12 @@
 // phải bấm "Chạy".
 import { $, $$, esc, fmt, viCmp, debounce } from '../utils.js';
 import { rpc, rpcOpts } from '../api.js';
+import { state } from '../state.js';
 import { toast } from '../toast.js';
 import { loadSheetJS } from '../export-excel.js';
 
-const _cache = new Map();          // asof -> kết quả RPC
+const _cache = new Map();          // 'loại hàng|asof' -> kết quả RPC
+let _runSeq = 0;                   // lượt chạy mới nhất (đổi Phân loại giữa chừng thì bỏ lượt cũ)
 let _results = [];                 // kết quả của lần chạy gần nhất (theo thứ tự mốc)
 let _cfg = null;                   // cấu hình gợi ý hiện hành (k1/k2/override nhóm)
 let _detailAsof = '';
@@ -70,14 +72,14 @@ export async function initBacktestView() {
   $('#btFrom').value = _range?.from || mStr(maxT - 5);
   $('#btTo').value = _range?.to || mStr(maxT);
 
-  $('#btRun').addEventListener('click', run);
+  $('#btRun').addEventListener('click', runBacktest);
   $('#btExport').addEventListener('click', exportExcel);
   ['#btMien', '#btBU', '#btGrp', '#btMode', '#btThB', '#btKhDn', '#btKhGrp'].forEach(s =>
     $(s).addEventListener('change', () => { syncModeUI(); render(); }));
   ['#btK1', '#btK2', '#btLt', '#btN'].forEach(s => $(s).addEventListener('input', debounce(render, 300)));
   syncModeUI();
   await loadBU();
-  await run();
+  await runBacktest();
 }
 
 function syncModeUI() {
@@ -98,7 +100,7 @@ async function loadBU() {
 }
 
 // ---------- gọi server ----------
-async function run() {
+export async function runBacktest() {
   const from = $('#btFrom').value, to = $('#btTo').value;
   if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) { toast('Chọn mốc từ / đến', 'error'); return; }
   let a = mIdx(from), b = mIdx(to);
@@ -108,12 +110,15 @@ async function run() {
   const months = [];
   for (let i = a; i <= b; i++) months.push(mStr(i));
 
+  const seq = ++_runSeq;
+  const loai = state.loaiHang;
+  const key = m => loai + '|' + m;
   const btn = $('#btRun');
   btn.disabled = true;
   const host = $('#btHost');
   try {
     // Gọi theo lô 6 mốc: các mốc trong 1 lô dùng chung 1 lượt quét dữ liệu ở DB.
-    const missing = months.filter(m => !_cache.has(m));
+    const missing = months.filter(m => !_cache.has(key(m)));
     let done = months.length - missing.length;
     const progress = () => {
       host.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 p-4 text-[13px] text-slate-600" aria-busy="true">
@@ -122,21 +127,23 @@ async function run() {
     progress();
     for (let i = 0; i < missing.length; i += 6) {
       const chunk = missing.slice(i, i + 6);
-      const r = await rpcOpts({ timeoutMs: 90000 }, 'backtestGoiY', { asofs: chunk });
+      const r = await rpcOpts({ timeoutMs: 90000 }, 'backtestGoiY', { asofs: chunk, loai_hang: loai });
       if (r.cfg) _cfg = r.cfg;
-      for (const x of r.results || []) _cache.set(x.asof, x);
+      for (const x of r.results || []) _cache.set(key(x.asof), x);
+      if (seq !== _runSeq) return;
       done += chunk.length;
       progress();
     }
-    const out = months.map(m => _cache.get(m)).filter(Boolean);
+    const out = months.map(m => _cache.get(key(m))).filter(Boolean);
     _results = out;
     if (!_results.some(r => r.asof === _detailAsof)) _detailAsof = _results[_results.length - 1]?.asof || '';
     buildGroupOptions();
     render();
   } catch (e) {
+    if (seq !== _runSeq) return;
     host.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 empty-state text-danger-600">${esc(e.message)}</div>`;
   } finally {
-    btn.disabled = false;
+    if (seq === _runSeq) btn.disabled = false;
   }
 }
 

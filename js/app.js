@@ -1,7 +1,7 @@
 // ============ ĐIỂM VÀO ỨNG DỤNG ============
 // index.html chỉ còn markup; toàn bộ JS nằm ở js/*.js (ES modules, xem mục 6.1 của
 // OPTIMIZATION_PLAN.md). Thứ tự khởi động: boot → thử token sẵn có → showApp / showLogin.
-import { $, $$, esc } from './utils.js';
+import { $, $$, esc, LOAI_HANG_DEFAULT } from './utils.js';
 import { TOKEN_KEY } from './config.js';
 import { API_BASE, rpc, rpcRaw, fetchWithTimeout, headers, setAuthLostHandler } from './api.js';
 import { state, roleLabel, canApprove, canCreateSession, canEditCatalog, canViewConfig, isAM, isPurchasing, userMiens } from './state.js';
@@ -213,6 +213,7 @@ function setupUserUI() {
 
   // Default mien theo role: AM khoá theo miền của mình; ADMIN/PM/MANAGER → 'ALL'
   state.mien = isAM() ? (userMiens()[0] || 'MB') : 'ALL';
+  state.loaiHang = LOAI_HANG_DEFAULT;
 
   // Hiển thị BU trên header (nếu có)
   const titleEl = $('#appTitle');

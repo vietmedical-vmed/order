@@ -2,13 +2,14 @@
 import { $ } from './utils.js';
 import { state } from './state.js';
 import { destroyOrderTable } from './table-sticky.js';
-import { initOrderView } from './views/order.js';
-import { initApprovalView } from './views/manage.js';
+import { bindLoaiSeg, syncLoaiSeg } from './loai-hang.js';
+import { initOrderView, loadOrderData, leaveSessionForLoai } from './views/order.js';
+import { initApprovalView, renderManageList } from './views/manage.js';
 import { initAuditView } from './views/audit.js';
 import { initConfigView } from './views/config.js';
-import { initCatalogView } from './views/catalog.js';
-import { initReportView } from './views/report.js';
-import { initBacktestView } from './views/backtest.js';
+import { initCatalogView, renderCatalogByLoai } from './views/catalog.js';
+import { initReportView, loadReport } from './views/report.js';
+import { initBacktestView, runBacktest } from './views/backtest.js';
 
 const VIEWS = {
   order: initOrderView,
@@ -20,7 +21,18 @@ const VIEWS = {
   backtest: initBacktestView,
 };
 
+// Đổi thẻ Phân loại: mỗi tab tự nạp / lọc lại. Tab không có ở đây thì không hiện thẻ.
+const LOAI_HANDLERS = {
+  order: () => loadOrderData(),
+  approval: renderManageList,
+  catalog: renderCatalogByLoai,
+  report: loadReport,
+  backtest: runBacktest,
+};
+
 export function renderView() {
+  bindLoaiSeg(LOAI_HANDLERS, leaveSessionForLoai);
+  syncLoaiSeg();
   destroyOrderTable();   // dọn header nổi + observer của màn trước
 
   const main = $('#main');

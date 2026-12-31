@@ -1,5 +1,5 @@
 // ============ MÀN QUẢN LÝ ĐẶT HÀNG (danh sách đợt) ============
-import { $, $$, esc, fmt, fmtDate, loaiHangLabel, splitGroups, viCmp } from '../utils.js';
+import { $, $$, esc, fmt, fmtDate, loaiHangLabel, loaiHangOfSession, splitGroups, viCmp } from '../utils.js';
 import { rpc } from '../api.js';
 import { state, canApprove, isAM, isPurchasing, userMiens } from '../state.js';
 let _buListLoaded = false;
@@ -215,8 +215,9 @@ export async function initApprovalView() {
 const ST_LABEL = { DRAFT: 'AM đang nhập', SUBMITTED: 'PM chờ duyệt', PM_APPROVED: 'Manager chờ duyệt', APPROVED: 'Đã duyệt', COMPLETED: 'Hoàn thành', CANCELED: 'Đã hủy' };
 const ST_CLS = { DRAFT: 'st-draft', SUBMITTED: 'st-sub', PM_APPROVED: 'pill-mid', APPROVED: 'st-app', COMPLETED: 'st-done', CANCELED: 'pill-hot' };
 
-async function renderManageList() {
+export async function renderManageList() {
   const host = $('#manageHost');
+  if (!host) return;
   host.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 p-4" aria-busy="true">
     ${'<div class="skeleton-line"></div>'.repeat(5)}</div>`;
   try {
@@ -225,6 +226,7 @@ async function renderManageList() {
     const bu = state.manageBU || 'ALL';
     let list = await rpc('listSessions', { mien, status, bu });
     if (!Array.isArray(list)) throw new Error(`Server trả về ${list === null ? 'null' : typeof list} thay vì danh sách đợt.`);
+    list = list.filter(s => loaiHangOfSession(s) === state.loaiHang);
     if (_mSelectedGroups.size > 0) {
       list = list.filter(s => {
         if (!s.nhom_san_pham) return false;
@@ -234,7 +236,7 @@ async function renderManageList() {
     }
     _lastList = list;
     if (!list.length) {
-      host.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 empty-state">Không có đợt nào</div>`;
+      host.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 empty-state">Không có đợt ${esc(loaiHangLabel(state.loaiHang))} nào</div>`;
       return;
     }
     const role = state.user.role;
