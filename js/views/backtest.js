@@ -9,7 +9,7 @@
 // phải bấm "Chạy".
 // Mốc T sớm nhất = MIN_ASOF (tháng bắt đầu dùng app đặt hàng). TB TH tại mốc vẫn dùng SL các
 // tháng trước đó. Định nghĩa và tiêu chuẩn đánh giá: PRD mục 8.1.
-import { $, $$, esc, fmt, viCmp, debounce } from '../utils.js';
+import { $, $$, esc, fmt, viCmp, debounce, LOAI_HANG_DEFAULT } from '../utils.js';
 import { rpc, rpcOpts } from '../api.js';
 import { state } from '../state.js';
 import { toast } from '../toast.js';
@@ -38,8 +38,9 @@ const sum = a => a.reduce((s, x) => s + x, 0);
 const rnd = v => Math.round(Number(v) || 0);   // PG round(numeric) và Math.round giống nhau với số dương
 const clampInt = (v, lo, hi, d) => { const n = parseInt(v, 10); return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 
-const defLt = () => rnd(_cfg?.leadtime_thang_default ?? _cfg?.so_thang_dat_default ?? 3);
-const defN = () => Math.max(1, rnd(_cfg?.so_thang_dat_default ?? 3));
+// cfg mặc định = cấu hình hiện hành; checkConfigChange truyền cấu hình khác để so sánh.
+const defLt = (cfg = _cfg) => rnd(cfg?.leadtime_thang_default ?? cfg?.so_thang_dat_default ?? 3);
+const defN = (cfg = _cfg) => Math.max(1, rnd(cfg?.so_thang_dat_default ?? 3));
 
 // Cửa sổ ngắn nhất (leadtime + số tháng đặt) trong cấu hình mặc định và các nhóm có override.
 function shortestWindow() {
@@ -62,15 +63,15 @@ function opts() {
 
 // Hệ số + cửa sổ áp cho 1 nhóm (khớp cfgForGroup ở order-api; leadtime làm tròn như sql/25).
 // ss = Safety stock (số tháng) của nhóm — luôn lấy theo cấu hình nhóm, kể cả chế độ tuỳ chỉnh k.
-function paramsFor(o, nhom) {
-  const g = (_cfg && _cfg.groups && nhom && _cfg.groups[nhom]) || {};
-  const ss = Math.max(0, Number(g.safety_stock ?? _cfg?.safety_stock_default ?? 1) || 0);
-  if (o.mode === 'custom' || !_cfg) return { k1: o.k1, k2: o.k2, lt: o.lt, n: o.n, khLt: o.lt, khN: o.n, ss };
-  const n = Math.max(1, rnd(g.so_thang_dat ?? _cfg.so_thang_dat_default));
-  const lt = Math.min(12, Math.max(0, rnd(g.leadtime_thang ?? _cfg.leadtime_thang_default)));
+function paramsFor(o, nhom, cfg = _cfg) {
+  const g = (cfg && cfg.groups && nhom && cfg.groups[nhom]) || {};
+  const ss = Math.max(0, Number(g.safety_stock ?? cfg?.safety_stock_default ?? 1) || 0);
+  if (o.mode === 'custom' || !cfg) return { k1: o.k1, k2: o.k2, lt: o.lt, n: o.n, khLt: o.lt, khN: o.n, ss };
+  const n = Math.max(1, rnd(g.so_thang_dat ?? cfg.so_thang_dat_default));
+  const lt = Math.min(12, Math.max(0, rnd(g.leadtime_thang ?? cfg.leadtime_thang_default)));
   return {
-    k1: g.k1 ?? _cfg.k1, k2: g.k2 ?? _cfg.k2, lt, n, ss,
-    khLt: o.khGrp ? lt : defLt(), khN: o.khGrp ? n : defN(),
+    k1: g.k1 ?? cfg.k1, k2: g.k2 ?? cfg.k2, lt, n, ss,
+    khLt: o.khGrp ? lt : defLt(cfg), khN: o.khGrp ? n : defN(cfg),
   };
 }
 
@@ -117,6 +118,25 @@ async function loadBU() {
 }
 
 // ---------- gọi server ----------
+// Lấy dữ liệu các mốc (mốc đã có trong _cache thì không gọi lại). onProgress(số mốc đã xong)
+// trả false = dừng giữa chừng -> hàm trả null.
+async function fetchMoc(months, loai, onProgress = () => true) {
+  const key = m => loai + '|' + m;
+  // Gọi theo lô 6 mốc: các mốc trong 1 lô dùng chung 1 lượt quét dữ liệu ở DB.
+  const missing = months.filter(m => !_cache.has(key(m)));
+  let done = months.length - missing.length;
+  if (onProgress(done) === false) return null;
+  for (let i = 0; i < missing.length; i += 6) {
+    const chunk = missing.slice(i, i + 6);
+    const r = await rpcOpts({ timeoutMs: 90000 }, 'backtestGoiY', { asofs: chunk, loai_hang: loai });
+    if (r.cfg) _cfg = r.cfg;
+    for (const x of r.results || []) _cache.set(key(x.asof), x);
+    done += chunk.length;
+    if (onProgress(done) === false) return null;
+  }
+  return months.map(m => _cache.get(key(m))).filter(Boolean);
+}
+
 export async function runBacktest() {
   const from = $('#btFrom').value, to = $('#btTo').value;
   if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) { toast('Chọn mốc từ / đến', 'error'); return; }
@@ -134,30 +154,16 @@ export async function runBacktest() {
   for (let i = a; i <= b; i++) months.push(mStr(i));
 
   const seq = ++_runSeq;
-  const loai = state.loaiHang;
-  const key = m => loai + '|' + m;
   const btn = $('#btRun');
   btn.disabled = true;
   const host = $('#btHost');
   try {
-    // Gọi theo lô 6 mốc: các mốc trong 1 lô dùng chung 1 lượt quét dữ liệu ở DB.
-    const missing = months.filter(m => !_cache.has(key(m)));
-    let done = months.length - missing.length;
-    const progress = () => {
+    const out = await fetchMoc(months, state.loaiHang, done => {
+      if (seq !== _runSeq) return false;
       host.innerHTML = `<div class="bg-white rounded-lg border border-slate-200 p-4 text-[13px] text-slate-600" aria-busy="true">
         Đang tính lại gợi ý tại ${done}/${months.length} mốc…${'<div class="skeleton-line mt-2"></div>'.repeat(3)}</div>`;
-    };
-    progress();
-    for (let i = 0; i < missing.length; i += 6) {
-      const chunk = missing.slice(i, i + 6);
-      const r = await rpcOpts({ timeoutMs: 90000 }, 'backtestGoiY', { asofs: chunk, loai_hang: loai });
-      if (r.cfg) _cfg = r.cfg;
-      for (const x of r.results || []) _cache.set(key(x.asof), x);
-      if (seq !== _runSeq) return;
-      done += chunk.length;
-      progress();
-    }
-    const out = months.map(m => _cache.get(key(m))).filter(Boolean);
+    });
+    if (!out) return;
     _results = out;
     if (!_results.some(r => r.asof === _detailAsof)) _detailAsof = _results[_results.length - 1]?.asof || '';
     buildGroupOptions();
@@ -202,9 +208,9 @@ const winSum = (arr, from, len) => {
 };
 
 // Dòng đã tính: dự báo, thực tế, gợi ý, tồn cuối.
-function evalRows(res, o) {
+function evalRows(res, o, cfg = _cfg) {
   return rowsOf(res, o).map(r => {
-    const p = paramsFor(o, r.nhom);
+    const p = paramsFor(o, r.nhom, cfg);
     const th = Number(o.thB ? r.th_b : r.th_a);
     const kh = (winSum(o.khDn ? r.kh_m_dn : r.kh_m, p.khLt, p.khN) || 0) / p.khN;
     const f = (p.k1 * th + p.k2 * kh) * p.n;
@@ -430,8 +436,72 @@ function card(label, value, color, sub) {
     <div class="stat-card-sub">${sub}</div>
   </div>`;
 }
-const wapeColor = w => w == null ? '#65676b' : w <= 0.3 ? '#16a34a' : w <= 0.5 ? '#d97706' : '#dc2626';
-const biasColor = b => b == null ? '#65676b' : Math.abs(b) <= 0.1 ? '#16a34a' : Math.abs(b) <= 0.25 ? '#d97706' : '#dc2626';
+// Mức đánh giá: 0 tốt · 1 cần theo dõi · 2 kém (PRD 8.1.6).
+const LV_COLOR = ['#16a34a', '#d97706', '#dc2626'];
+const wapeLv = w => w <= 0.3 ? 0 : w <= 0.5 ? 1 : 2;
+const biasLv = b => Math.abs(b) <= 0.1 ? 0 : Math.abs(b) <= 0.25 ? 1 : 2;
+const outLv = s => s > 0.1 ? 2 : 0;
+const wapeColor = w => w == null ? '#65676b' : LV_COLOR[wapeLv(w)];
+const biasColor = b => b == null ? '#65676b' : LV_COLOR[biasLv(b)];
+
+// ---------- điều kiện đổi cấu hình (PRD 8.1.6) ----------
+const MIN_MOC_DOI = 3;             // số mốc đủ thực tế tối thiểu của nhóm
+const MIN_GIAM_WAPE = 0.05;        // đổi k1/k2: WAPE phải giảm ít nhất 5 điểm %
+
+/**
+ * Đối chiếu cấu hình sắp lưu với cấu hình đang dùng trên kết quả kiểm chứng (Tiêu hao, gộp 2 miền).
+ * Chỉ so trên các mốc mà nhóm đủ thực tế ở CẢ hai cấu hình. Điều kiện WAPE chỉ xét khi đổi k1/k2.
+ * @returns {Promise<{nhom: string, lyDo: string[]}[]>} các nhóm bị đổi mà chưa đủ điều kiện
+ */
+export async function checkConfigChange(oldCfg, newCfg, groups) {
+  const o = { mode: 'cfg', mien: 'ALL', bu: 'ALL', nhom: '' };
+  const changed = changedGroups(oldCfg, newCfg, groups);
+  if (!changed.length) return [];
+
+  // Mốc muộn nhất cần đọc: theo nhóm bị đổi có cửa sổ ngắn nhất (lấy cửa sổ dài hơn của 2 cấu hình).
+  const win = (cfg, g) => { const p = paramsFor(o, g, cfg); return p.lt + p.n; };
+  const minT = mIdx(MIN_ASOF);
+  const maxT = nowVnMonth() - Math.min(...changed.map(c => Math.max(win(oldCfg, c.nhom), win(newCfg, c.nhom))));
+  const months = [];
+  for (let i = Math.max(minT, maxT - MAX_MOC + 1); i <= maxT; i++) months.push(mStr(i));
+  const results = months.length ? await fetchMoc(months, LOAI_HANG_DEFAULT) : [];
+  const per = results.map(res => [groupBy(evalRows(res, o, oldCfg)), groupBy(evalRows(res, o, newCfg))]);
+
+  const out = [];
+  for (const { nhom, doiK } of changed) {
+    const du = rows => (rows || []).some(r => r.a != null);
+    const moc = per.filter(([a, b]) => du(a.get(nhom)) && du(b.get(nhom)));
+    const cu = metrics(moc.flatMap(([a]) => a.get(nhom)));
+    const moi = metrics(moc.flatMap(([, b]) => b.get(nhom)));
+    const lyDo = [];
+    if (moc.length < MIN_MOC_DOI) lyDo.push(`mới có ${moc.length}/${MIN_MOC_DOI} mốc đủ thực tế`);
+    if (moc.length && doiK) {
+      if (cu.wape == null || moi.wape == null) lyDo.push('chưa tính được WAPE');
+      else if (cu.wape - moi.wape < MIN_GIAM_WAPE - 1e-9) lyDo.push(`WAPE ${pct(cu.wape, 1)} thành ${pct(moi.wape, 1)}, cần giảm ít nhất 5 điểm %`);
+    }
+    if (cu.bias != null && moi.bias != null && biasLv(moi.bias) > biasLv(cu.bias)) lyDo.push(`Bias xấu đi: ${sgnPct(cu.bias)} thành ${sgnPct(moi.bias)}`);
+    if (cu.stockout != null && moi.stockout != null && outLv(moi.stockout) > outLv(cu.stockout)) lyDo.push(`tỷ lệ hết hàng xấu đi: ${pct(cu.stockout)} thành ${pct(moi.stockout)}`);
+    if (lyDo.length) out.push({ nhom, lyDo });
+  }
+  return out;
+}
+
+// Nhóm có giá trị áp dụng thay đổi, kể cả khi đổi mặc định mà nhóm đang thừa kế.
+export function changedGroups(oldCfg, newCfg, groups) {
+  const eff = (cfg, g) => {
+    const x = cfg.groups?.[g] || {};
+    return {
+      k: [x.k1 ?? cfg.k1, x.k2 ?? cfg.k2].join('|'),
+      // Leadtime / số tháng đặt mặc định quyết định cửa sổ TB KH của mọi nhóm.
+      khac: [x.leadtime_thang ?? cfg.leadtime_thang_default, x.so_thang_dat ?? cfg.so_thang_dat_default,
+        x.safety_stock ?? cfg.safety_stock_default ?? 1, defLt(cfg), defN(cfg)].join('|'),
+    };
+  };
+  return groups.map(nhom => {
+    const a = eff(oldCfg, nhom), b = eff(newCfg, nhom);
+    return { nhom, doiK: a.k !== b.k, doi: a.k !== b.k || a.khac !== b.khac };
+  }).filter(x => x.doi);
+}
 
 // ---------- Excel ----------
 async function exportExcel() {

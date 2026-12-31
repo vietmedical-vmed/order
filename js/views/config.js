@@ -7,12 +7,15 @@ import { $, $$, esc, fmtDate } from '../utils.js';
 import { rpc, rpcOpts } from '../api.js';
 import { state, roleLabel } from '../state.js';
 import { toast } from '../toast.js';
+import { askConfirm } from '../modal.js';
+import { checkConfigChange, changedGroups } from './backtest.js';
 
 const TABS = ['formula', 'email', 'data'];
 const TAB_KEY = 'order.cfgTab';
 const DEFAULT_IDS = ['cfgK1', 'cfgK2', 'cfgLeadtime', 'cfgSoThangDat', 'cfgSafety'];
 const PM_GROUP_KEYS = new Set(['so_thang_dat', 'safety_stock']);   // ô nhóm PM được sửa
 const isPmMode = () => state.user.role === 'PM';
+let _saved = null;   // cấu hình đang áp dụng (bản đã lưu), để so với bản sắp lưu
 
 export async function initConfigView() {
   if (state.user.role !== 'ADMIN' && !isPmMode()) {
@@ -106,6 +109,7 @@ const formulaInputs = () => DEFAULT_IDS.map(id => $('#' + id)).concat($$('#cfgGr
 async function loadFormula() {
   try {
     const cfg = await rpc('getConfig');
+    _saved = cfg;
     $('#cfgK1').value = cfg.k1;
     $('#cfgK2').value = cfg.k2;
     $('#cfgLeadtime').value = cfg.leadtime_thang_default;
@@ -170,9 +174,14 @@ async function saveFormula() {
     return;
   }
   const btn = $('#cfgSave');
+  const pane = $('#cfgPaneFormula');
   btn.disabled = true;
+  pane.inert = true;   // khoá ô nhập khi đang đối chiếu: số được lưu phải đúng là số đã kiểm tra
   try {
+    if (!(await confirmUnproven(cfg, pane))) return;
     await rpc('saveConfig', cfg);
+    _saved = { ..._saved, ...effectiveCfg(cfg) };
+    if (!pane.isConnected) { toast('Đã lưu cấu hình.'); return; }
     setOrig(formulaInputs());
     updateFormulaDirty();
     applyGroupFilter();
@@ -183,7 +192,49 @@ async function saveFormula() {
     setMsg($('#cfgMsg'), 'Lỗi: ' + e.message, 'err');
   } finally {
     btn.disabled = false;
+    pane.inert = false;
   }
+}
+
+// Ô mặc định để trống: lấy giá trị thay thế giống server (saveConfig + normalizeCfg).
+function effectiveCfg(cfg) {
+  const n = v => (v == null || isNaN(v) ? null : v);
+  const so = n(cfg.so_thang_dat_default) || 3;
+  return { ...cfg, so_thang_dat_default: so,
+    leadtime_thang_default: n(cfg.leadtime_thang_default) ?? so,
+    safety_stock_default: n(cfg.safety_stock_default) ?? 1 };
+}
+
+// Cảnh báo khi đổi cấu hình mà chưa đủ điều kiện ở PRD 8.1.6. Chỉ nhắc, không chặn:
+// trả true = được lưu. Không đối chiếu được (lỗi mạng, PM không có quyền xem kiểm chứng)
+// thì vẫn hỏi lại, không coi là đã đủ điều kiện.
+async function confirmUnproven(cfg, pane) {
+  if (!_saved) return true;
+  const next = effectiveCfg(cfg);
+  const groups = _saved.groups_list || [];
+  const changed = changedGroups(_saved, next, groups);
+  if (!changed.length) return true;
+
+  const names = changed.map(c => '• ' + c.nhom).join('\n');
+  let message, title = 'Chưa đối chiếu được điều kiện đổi cấu hình';
+  if (isPmMode()) {
+    message = `Kết quả kiểm chứng chỉ Admin xem được, nên app chưa đối chiếu được điều kiện đổi cấu hình của:\n${names}\n\nNên nhờ Admin kiểm tra ở tab Kiểm chứng gợi ý trước khi lưu.`;
+  } else {
+    setMsg($('#cfgMsg'), 'Đang đối chiếu với kết quả kiểm chứng…', '');
+    try {
+      const bad = await checkConfigChange(_saved, next, groups);
+      if (!bad.length) return true;
+      title = 'Chưa đủ điều kiện đổi cấu hình';
+      message = `${bad.length}/${changed.length} nhóm thay đổi chưa đủ điều kiện:\n\n`
+        + bad.map(b => `• ${b.nhom}: ${b.lyDo.join('; ')}.`).join('\n')
+        + '\n\nXem chi tiết ở tab Kiểm chứng gợi ý.';
+    } catch (e) {
+      message = `Không đối chiếu được với kết quả kiểm chứng (${e.message}).\nCác nhóm thay đổi:\n${names}`;
+    }
+    if (!pane.isConnected) { toast('Chưa lưu cấu hình: đã rời màn Cấu hình khi đang đối chiếu', 'error'); return false; }
+    setMsg($('#cfgMsg'), '', '');
+  }
+  return await askConfirm({ title, message, okLabel: 'Vẫn lưu', danger: true });
 }
 
 function updateFormulaDirty() {

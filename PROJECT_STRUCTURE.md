@@ -42,7 +42,7 @@ order/
 │       │                           #   nhập PO, xuất Excel danh sách
 │       ├── catalog.js              # Danh mục đặt hàng: lọc BU + nhóm, dat_hang/muc_do_sd
 │       ├── report.js               # Báo cáo đặt hàng: SKU × tháng (năm tài chính T4 → T3)
-│       ├── backtest.js             # Kiểm chứng gợi ý (Admin): backtest công thức với SL thực tế
+│       ├── backtest.js             # Kiểm chứng gợi ý (Admin): backtest công thức với SL thực tế + điều kiện đổi cấu hình
 │       ├── config.js               # Cấu hình hệ thống (Admin): công thức, email, dữ liệu & chỉ số
 │       └── audit.js                # Nhật ký (Admin)
 │

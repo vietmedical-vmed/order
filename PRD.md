@@ -15,6 +15,7 @@
 |---|---|
 | Tạo đợt | Bắt buộc chọn **Loại hàng**: Tiêu hao (mặc định) hoặc CCDC/Thiết bị. Đợt chỉ gồm vật tư thuộc loại đã chọn (B21, sql/31). |
 | Kiểm chứng gợi ý | Chỉ kiểm chứng từ mốc **2026-08**, tháng bắt đầu dùng app. Định nghĩa, logic và tiêu chuẩn đánh giá viết chi tiết ở mục 8.1. |
+| Cấu hình gợi ý | Lưu cấu hình khi chưa đủ điều kiện ở mục 8.1.6 thì app cảnh báo và hỏi lại. Vẫn lưu được. |
 
 ### 0.1 Bản 2.1 (2026-11-20 → 2026-12-10)
 
@@ -256,7 +257,7 @@ DRAFT ──────────► SUBMITTED ◄─────────
 5. Thanh lưu dính đáy (số thay đổi, Hoàn tác, Lưu). Rời tab khi còn thay đổi chưa lưu phải xác nhận. Lưu (`saveCatalog`): gom patch giống nhau, UPDATE theo lô 200 SKU.
 
 **F7. Cấu hình hệ thống (Admin; PM giới hạn)** — 3 tab con, mỗi tab có thanh lưu dính đáy. PM chỉ thấy tab Công thức gợi ý, chỉ thấy nhóm trong scope, chỉ sửa Số tháng đặt và Safety stock của nhóm; mặc định chỉ xem. Server (`saveConfig`) giữ nguyên mọi giá trị khác khi PM lưu.
-1. **Công thức gợi ý**: `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `safety_stock_default` (mặc định 1 tháng) + override theo nhóm sản phẩm (`k1`, `k2`, leadtime, số tháng đặt, Safety stock theo tháng; trống = dùng mặc định). Lưu (`saveConfig`) cập nhật `app_config.goi_y` và thêm 1 dòng `order_config_log`.
+1. **Công thức gợi ý**: `k1`, `k2`, `so_thang_dat_default`, `leadtime_thang_default`, `safety_stock_default` (mặc định 1 tháng) + override theo nhóm sản phẩm (`k1`, `k2`, leadtime, số tháng đặt, Safety stock theo tháng; trống = dùng mặc định). Lưu (`saveConfig`) cập nhật `app_config.goi_y` và thêm 1 dòng `order_config_log`. Trước khi lưu, app đối chiếu điều kiện đổi cấu hình và cảnh báo nếu chưa đủ (B23).
 2. **Email thông báo**: danh sách user, sửa email nhận (`shared.users.email`, nhiều email ngăn bằng `,` hoặc `;`).
 3. **Dữ liệu & chỉ số**: thông tin lần tính cache gần nhất và nút "Tính lại chỉ số" (`refreshIndicators` → RPC `refresh_usage_indicators`).
 
@@ -574,6 +575,8 @@ goi_y_dat     = round(goi_y_sp × ty_le_sd_pct / 100)
 
 **B22. Mốc bắt đầu kiểm chứng gợi ý** là `2026-08` (hằng số `MIN_ASOF` ở `js/views/backtest.js`), vì app bắt đầu được dùng từ tháng đó. Không kiểm chứng mốc trước tháng này. Chi tiết ở 8.1.
 
+**B23. Cảnh báo khi đổi cấu hình gợi ý**: nhóm bị đổi mà chưa đủ điều kiện ở 8.1.6 thì app liệt kê nhóm, lý do và hỏi lại trước khi lưu. Người dùng vẫn lưu được (nút "Vẫn lưu"). Kiểm tra ở frontend; server không chặn.
+
 ### 8.1 Kiểm chứng gợi ý
 
 #### 8.1.1 Mục đích và phạm vi
@@ -672,6 +675,13 @@ Cách đọc:
 1. Nhóm có ít nhất 3 mốc đã đủ thực tế.
 2. Cặp hệ số mới giảm WAPE ít nhất 5 điểm % so với cặp đang dùng.
 3. Bias và tỷ lệ hết hàng không chuyển sang mức kém hơn.
+
+Cách app kiểm tra khi bấm "Lưu cấu hình" (hàm `checkConfigChange` ở `js/views/backtest.js`):
+- Xét từng nhóm có giá trị áp dụng thay đổi, kể cả nhóm thừa kế khi đổi mặc định. Đổi leadtime hoặc số tháng đặt mặc định thì xét mọi nhóm, vì cửa sổ TB KH đổi theo.
+- Tính trên loại Tiêu hao, gộp 2 miền, từ mốc `2026-08`. Chỉ so trên các mốc mà nhóm đủ thực tế ở cả cấu hình cũ và mới.
+- Điều kiện 2 chỉ xét khi đổi k1 hoặc k2. Đổi leadtime, số tháng đặt hoặc safety stock thì xét điều kiện 1 và 3.
+- Đủ điều kiện thì lưu ngay, không hỏi. Chưa đủ, hoặc không lấy được kết quả kiểm chứng, thì hỏi lại.
+- PM không có quyền xem kiểm chứng nên app không đối chiếu được. PM luôn được nhắc nhờ Admin kiểm tra trước khi lưu.
 
 **Số nền** đo ngày 2026-12-31: mốc `2026-08`, loại Tiêu hao, cả 2 miền gộp, cấu hình hiện hành, chỉ gồm các nhóm có cửa sổ 2 / 2.
 
