@@ -336,7 +336,7 @@ Thanh điều hướng: Chi tiết đặt hàng · Quản lý đặt hàng · Da
 - Bảng SKU × chỉ số, không có cột số thứ tự; 3 cột trái (Mã Bravo, Mã NCC, Tên hàng) đông cứng, header dính. Gộp trùng cặp (Mã NCC, Mã Bravo), sắp xếp theo Mã NCC A→Z. Số hiển thị làm tròn nguyên.
 - Không hiện cột Safety stock, Số tháng đặt, Leadtime, Hệ số tồn kho TC (hệ số nằm trên thẻ nhóm).
 - Excel xuất từ màn hình: không có STT, Safety stock, Số tháng đặt, Leadtime; có cột "Hệ số tồn kho TC (tháng)" ngay sau Tổng tồn.
-- Ô MoI so với hệ số tồn kho tiêu chuẩn: MoI lớn hơn = thừa hàng, tô cam; MoI nhỏ hơn = thiếu hàng, tô đỏ.
+- MoI = Tổng tồn ÷ TB tháng TH, làm tròn xuống. Ô MoI so với hệ số tồn kho tiêu chuẩn: MoI lớn hơn = thừa hàng, tô cam; MoI nhỏ hơn = thiếu hàng, tô đỏ.
 - Tooltip công thức cho Tổng tồn, %SD, TB tháng TH, TB tháng KH, Gợi ý.
 - Ô nhập theo bước (AM: `sl_dat`; PM: `sl_duyet`; Manager: `sl_dat_hang`; CTTM Manager: `sl_duyet`; Admin: cả 3).
 - Cột số căn giữa dưới tiêu đề; cột Mã / Tên không bị co; header nổi luôn khớp độ rộng cột.

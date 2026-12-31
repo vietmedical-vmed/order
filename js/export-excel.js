@@ -30,7 +30,7 @@ const stdMonths = r => {
 };
 const moi = r => {
   const th = Number(r.tb_th || 0);
-  return th > 0 ? Math.floor(Number(r.ton_kho || 0) / th) : '';
+  return th > 0 ? Math.floor(Number(r.tong_ton || 0) / th) : '';
 };
 
 // Chủ sở hữu ĐKLH (bảng thông tin): r.csh = { csh: số theo CSH }, key '' = Không có thông tin.

@@ -50,12 +50,12 @@ const noteCell = (r, field, ctx) => {
   return `<td class="note-cell text-[11.5px] text-slate-500 italic">${esc(val || '—')}</td>`;
 };
 
-// MoI = Kho DA / TB tháng TH, làm tròn XUỐNG. Không có mức dùng (TB tháng TH = 0)
+// MoI = Tổng tồn (DA + ký gửi) / TB tháng TH, làm tròn XUỐNG. Không có mức dùng (TB tháng TH = 0)
 // thì không tính được -> null (hiển thị '—'), tránh chia cho 0.
 const moiOf = (x) => {
   const th = Number(x.tb_th || 0);
   if (th <= 0) return null;
-  return Math.floor(Number(x.ton_kho || 0) / th);
+  return Math.floor(Number(x.tong_ton || 0) / th);
 };
 
 // Hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock (số tháng của nhóm sản phẩm).
@@ -136,10 +136,10 @@ const BASE_COLUMNS = [
     agg: a => `<td class="c num">${dash0(a.tb_kh_3_thang)}</td>`,
   },
   {
-    // MoI (Month of Inventory) = Tồn kho DA / TB tháng TH — tồn hiện có đủ dùng mấy tháng.
+    // MoI (Month of Inventory) = Tổng tồn / TB tháng TH — tồn hiện có đủ dùng mấy tháng.
     // So với hệ số tồn kho tiêu chuẩn (Số tháng đặt + Safety stock): lớn hơn = thừa (cam), nhỏ hơn = thiếu (đỏ).
     key: 'moi', label: 'MoI', cls: 'c', width: 80, sort: NUM,
-    title: 'Month of Inventory = Kho DA ÷ TB tháng TH — tồn hiện có đủ dùng bao nhiêu tháng (làm tròn xuống). So với hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock: cam = lớn hơn (thừa hàng), đỏ = nhỏ hơn (thiếu hàng).',
+    title: 'Month of Inventory = Tổng tồn (Kho DA + Ký gửi) ÷ TB tháng TH — tồn hiện có đủ dùng bao nhiêu tháng (làm tròn xuống). So với hệ số tồn kho tiêu chuẩn = Số tháng đặt + Safety stock: cam = lớn hơn (thừa hàng), đỏ = nhỏ hơn (thiếu hàng).',
     cell: r => moiCell(moiOf(r), stdMonthsOf(r)),
     agg: a => moiCell(moiOf(a), null),   // dòng tổng: có thể gộp nhiều nhóm -> chỉ hiện số
   },
