@@ -116,7 +116,7 @@ const BASE_COLUMNS = [
   numCol('hang_ktv_bv', 'Ký gửi', 90),
   numCol('hang_vet_thau', 'Kho GU', 80),
   numCol('hang_di_duong', 'Đi đường', 90),
-  numCol('tong_ton', 'Tổng tồn', 80, { cellCls: 'font-semibold text-slate-800', aggCls: 'text-slate-900', override: { title: 'Tổng tồn = Kho DA + Ký gửi + Đi đường − Kho GU' } }),
+  numCol('tong_ton', 'Tổng tồn', 80, { cellCls: 'font-semibold text-slate-800', aggCls: 'text-slate-900', override: { title: 'Tổng tồn = Kho DA + Ký gửi' } }),
   {
     key: 'ty_le_sd_pct', label: '% SD', cls: 'c', width: 80, sort: NUM,
     title: '% sử dụng = SL TH mã bravo ÷ SL TH sản phẩm × 100 (cùng cửa sổ TH)',
@@ -995,7 +995,7 @@ function rowContext() {
 function groupCardHtml(grp, plMap, gIdx) {
   const allItems = Array.from(plMap.values()).flat();
   const totalSku = allItems.length;
-  const totalStock = allItems.reduce((s, r) => s + Number(r.ton_kho || 0) + Number(r.hang_ktv_bv || 0) + Number(r.hang_di_duong || 0) - Number(r.hang_vet_thau || 0), 0);
+  const totalStock = allItems.reduce((s, r) => s + Number(r.ton_kho || 0) + Number(r.hang_ktv_bv || 0), 0);
   const totalOrdered = allItems.reduce((s, r) => s + qtyEffective(r, 'sl_dat'), 0);
   const totalApproved = allItems.reduce((s, r) => s + qtyEffective(r, 'sl_duyet'), 0);
   const totalFinal = allItems.reduce((s, r) => s + qtyEffective(r, 'sl_dat_hang'), 0);
@@ -1356,8 +1356,7 @@ function updateOrderStats() {
   // Thống kê theo phần đang HIỂN THỊ (đã áp bộ lọc, gồm "chỉ mã có số lượng").
   const rows = filteredOrderRows();
   const eff = (r, field) => qtyEffective(r, field);
-  const stockOf = r => Number(r.ton_kho || 0) + Number(r.hang_ktv_bv || 0)
-    + Number(r.hang_di_duong || 0) - Number(r.hang_vet_thau || 0);
+  const stockOf = r => Number(r.ton_kho || 0) + Number(r.hang_ktv_bv || 0);
 
   // Tổng sản phẩm = số phân loại (sản phẩm) khác nhau; SKU cùng sản phẩm gộp 1.
   const totalProducts = new Set(rows.map(r => (r.nhom_hang || '') + '|' + (r.phan_loai || ''))).size;
@@ -1371,7 +1370,7 @@ function updateOrderStats() {
 
   $('#orderStats').innerHTML = [
     statCard({ label: 'Tổng SKU', value: fmtInt(totalSku), sub: 'trong danh mục', accent: 'slate' }),
-    statCard({ label: 'Tổng tồn', value: fmtInt(totalStock), sub: 'DA + Ký gửi + Đi đường − GU', accent: 'primary' }),
+    statCard({ label: 'Tổng tồn', value: fmtInt(totalStock), sub: 'DA + Ký gửi', accent: 'primary' }),
     statCard({ label: 'Tổng SL yêu cầu', value: fmtInt(totalReqQty), sub: 'SL yêu cầu', accent: 'primary' }),
     statCard({ label: 'Tổng giá trị yêu cầu', value: fmtVND(totalReqValue), sub: 'SL yêu cầu × đơn giá', accent: 'warning' }),
     statCard({ label: 'Tổng giá trị đặt hàng', value: fmtVND(totalOrderValue), sub: 'SL đặt hàng × đơn giá', accent: 'warning' }),

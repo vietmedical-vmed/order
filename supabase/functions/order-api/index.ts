@@ -319,7 +319,7 @@ function mergeStock(a: any, b: any) {
     const hang_vet_thau = num(x.hang_vet_thau) + num(y.hang_vet_thau);
     const hang_di_duong = num(x.hang_di_duong) + num(y.hang_di_duong);
     out[k] = { ton_kho, hang_ktv_bv, hang_vet_thau, hang_di_duong,
-      tong_ton: ton_kho + hang_ktv_bv + hang_di_duong - hang_vet_thau };
+      tong_ton: ton_kho + hang_ktv_bv };
   }
   return out;
 }
@@ -707,7 +707,7 @@ async function stockMapFor(supa: SupabaseClient, mien: string, ngayMo?: string |
       const hang_ktv_bv = num(r.hang_ktv_bv), hang_di_duong = num(r.hang_di_duong);
       map[maKey(r.ma_bravo)] = {
         ton_kho, hang_vet_thau, hang_ktv_bv, hang_di_duong,
-        tong_ton: ton_kho + hang_ktv_bv + hang_di_duong - hang_vet_thau,
+        tong_ton: ton_kho + hang_ktv_bv,   // Tổng tồn = DA + ký gửi (không tính đi đường, vét thầu)
       };
     }
     return map;
@@ -750,11 +750,11 @@ function cshBucketsOf(cshMap: CshMap | null, ma: string) {
   const m = (cshMap && cshMap[maKey(ma)]) || {};
   return Object.keys(m).length ? m : { "": { ton_kho: 0, hang_vet_thau: 0 } };
 }
-// Tổng tồn theo CSH: DA/GU của CSH + ký gửi + đi đường (2 cột này không có CSH -> giữ nguyên).
+// Tổng tồn theo CSH: DA của CSH + ký gửi (ký gửi không có CSH -> giữ nguyên).
 function cshTongTonOf(stockMap: any, cshMap: CshMap | null, ma: string, c: string) {
   const s = stockMap[maKey(ma)] || {};
   const x = cshBucketsOf(cshMap, ma)[c] || { ton_kho: 0, hang_vet_thau: 0 };
-  return x.ton_kho + num(s.hang_ktv_bv) + num(s.hang_di_duong) - x.hang_vet_thau;
+  return x.ton_kho + num(s.hang_ktv_bv);
 }
 
 // Áp CSH của đợt (order_sessions.csh_dklh = tên CSH) lên các mã thuộc nhóm bật CSH: thay

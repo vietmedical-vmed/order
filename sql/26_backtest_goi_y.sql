@@ -253,7 +253,7 @@ begin
   ),
   stk as (
     select td.t, s.mien, s.ma_bravo,
-      sum(s.ton_kho + s.hang_ktv_bv + s.hang_di_duong - s.hang_vet_thau) as tong_ton
+      sum(s.ton_kho + s.hang_ktv_bv) as tong_ton
     from td
     cross join lateral (
       select * from public.stock_agg('MB', td.d_mb::timestamptz) where td.d_mb is not null

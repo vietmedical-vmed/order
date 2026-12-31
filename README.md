@@ -124,7 +124,7 @@ Sau khi nạp dữ liệu mới, bấm "Tính lại chỉ số" để cập nh�
 
 ## Ghi chú kỹ thuật
 
-- **Tổng tồn** = `DA + ký gửi + đi đường − vét thầu`. Tồn kho chọn cycledate, logistics chọn
+- **Tổng tồn** = `DA + ký gửi` (không tính đi đường, vét thầu). Tồn kho chọn cycledate, logistics chọn
   snapshot mới nhất ≤ ngày mở đợt.
 - **PostgREST timeout 8 giây** (DB dùng chung nhiều app): RPC nặng gọi qua `npm:postgres` +
   `SUPABASE_DB_URL` với `statement_timeout` riêng trong transaction, không nâng timeout của role.

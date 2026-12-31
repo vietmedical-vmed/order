@@ -522,7 +522,7 @@ tb_th         = SL TH / số tháng có phát sinh trong cửa sổ
                 cửa sổ: "Hay sử dụng" 6 tháng, còn lại 12 tháng, kết thúc ở tháng liền trước
                 nguồn:  mã CH&CS → app_order.sv; mã BU khác → app_sale.hoa_don_bovattu
 tb_kh_3_thang = TB kế hoạch (sale_target) trong cửa sổ lệch leadtime; SKU thuộc bộ cộng theo bộ
-tong_ton      = Σ (DA + KG + đi đường − vét thầu) các SKU của sản phẩm
+tong_ton      = Σ (DA + KG) các SKU của sản phẩm
 safety_stock  = số tháng tồn an toàn của nhóm sản phẩm (groups.<nhóm>.safety_stock, trống = safety_stock_default = 1)
 he_so_ton_tc  = so_thang_dat + safety_stock          (hệ số tồn kho tiêu chuẩn, so với MoI)
 goi_y_sp      = max(0, (k1·tb_th + k2·tb_kh_3_thang) × he_so_ton_tc − tong_ton)
@@ -716,7 +716,7 @@ Script nạp dữ liệu (Python): tồn kho, sv, logistics snapshot, danh mục
 | **Nhóm sản phẩm** | Cấp phân loại dùng cho scope PM và đợt |
 | **Sản phẩm** | Cấp phân loại dưới nhóm, dùng để tính gợi ý |
 | **DA / GU / KG** | Kho: DA = tồn thường, GU = vét thầu, KG = ký gửi |
-| **Tổng tồn** | `DA + ký gửi + đi đường − vét thầu` |
+| **Tổng tồn** | `DA + ký gửi` (không tính đi đường, vét thầu) |
 | **TB tháng TH** | Trung bình tháng thực hiện (6 tháng với mã "Hay sử dụng", 12 tháng với mã khác) |
 | **TB tháng KH** | Trung bình kế hoạch trong cửa sổ lệch leadtime (từ `sale_target`) |
 | **%SD** | Tỷ lệ SL của SKU trong sản phẩm (12 tháng) |
